@@ -181,6 +181,25 @@ iTerm2's Shell Integration). If it isn't back, type nothing more and say so on
 the card: "Claude didn't exit within 15 seconds. Nothing else was typed; check
 the tab." (Martin, 2026-12-02.)
 
+Learned on first real use (2026-12-02):
+- Shells started before Shell Integration was installed never report their
+  prompt, so Restart also accepts "Claude's process ended and the tab's
+  foreground job is a shell again".
+- `claude --resume <id>` only finds a session from the folder it started in.
+  At the click, Restart reads Claude's real folder (lsof on its process) and
+  requires the transcript there; after `/exit` it types only if the shell is
+  in that same folder.
+- The outdated mark is a "↻ Restart to update" button, and every notice can be
+  dismissed.
+- With tasks running in the background, `/exit` asks what to do with them.
+  Restart never answers: it says to answer in the tab and waits up to 2
+  minutes; "Stay" ends the restart (Martin, 2026-12-02).
+- Claude Code tabs are named after their fwdbuilder session through iTerm2's
+  API (the tab's own profile copy; shared profiles are untouched), unless
+  Claude Code named the tab itself (`/rename` changes its automatic name). The
+  tab's own name is kept in `~/.config/agentsidebar/tab-names.json` and given
+  back when Claude exits.
+
 ## Reopen my sessions (D-036 in fwdbuilder; Martin, 2026-12-02)
 
 Moved later (D-036, 2026-12-02): with macOS's "Close windows when quitting

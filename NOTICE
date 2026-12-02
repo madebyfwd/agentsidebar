@@ -25,6 +25,10 @@ Changes in agentsidebar (madebyfwd):
 - 2026-12-02: Grouped sessions by fwdbuilder app; added a read-only note when
   iTerm2 won't reopen its tabs after quitting (src/agentsidebar/restoration.py);
   fixed the inherited test, lint, format and type failures.
+- 2026-12-02: The English README is now README.md; the Chinese README was
+  dropped (the original project keeps its Chinese documentation). Added
+  Restart's folder checks, naming Claude Code tabs after their fwdbuilder
+  session, and dismissible notices.
 
 Each file changed in agentsidebar carries a note at its top saying so, with
 the date of the change, as section 2(a) of the GPL asks.

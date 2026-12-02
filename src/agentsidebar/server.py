@@ -152,6 +152,12 @@ class AgentMonitorServer:
         self._monitor_states: dict[str, str] = {}
         self._health_task: asyncio.Task[None] | None = None
         self._fwdbuilder_task: asyncio.Task[None] | None = None
+        self._tab_names_task: asyncio.Task[None] | None = None
+        # Tabs this monitor named after their fwdbuilder session: pane id -> name given.
+        self._tab_names: dict[str, str] = {}
+        # Each named tab's own name before that, kept on disk across restarts.
+        self._tab_originals_path = restoration.settings_path().with_name("tab-names.json")
+        self._tab_originals: dict[str, str] | None = None
         self._restarting: set[str] = set()
         # Section keys in the person's order; empty means fwdbuilder's order.
         self._section_order: list[str] = []
@@ -214,6 +220,9 @@ class AgentMonitorServer:
         self._fwdbuilder_task = asyncio.create_task(
             self._supervise_monitor("fwdbuilder", self.fwdbuilder.run)
         )
+        self._tab_names_task = asyncio.create_task(
+            self._supervise_monitor("tab names", self._monitor_tab_names)
+        )
 
     async def stop(self) -> None:
         """Cancel workers and close clients before releasing the listening port."""
@@ -233,6 +242,7 @@ class AgentMonitorServer:
                 self._focus_refresh_task,
                 self._scan_refresh_task,
                 self._fwdbuilder_task,
+                self._tab_names_task,
             )
             if task is not None
         )
@@ -1001,8 +1011,17 @@ class AgentMonitorServer:
         claude_id = match["claudeSessionId"]
         if not isinstance(claude_id, str) or not restart.CLAUDE_SESSION_ID.fullmatch(claude_id):
             return refuse("fwdbuilder has no usable session id for it.")
-        if not await asyncio.to_thread(restart.transcript_exists, claude_id):
-            return refuse("This session's transcript isn't on this Mac.")
+        # `claude --resume` only finds a session from the folder it was started in:
+        # check that now, before /exit, so Restart never stops what it can't bring back.
+        claude_pid = int(row.get("agent_pid") or 0)
+        folder = await asyncio.to_thread(restart.process_cwd, claude_pid)
+        if not folder:
+            return refuse("Couldn't tell which folder Claude runs in.")
+        if not await asyncio.to_thread(restart.transcript_in_folder, claude_id, folder):
+            return refuse("This session's transcript isn't in the folder Claude runs in.")
+        shell_pid = await asyncio.to_thread(restart.parent_pid, claude_pid)
+        if not shell_pid:
+            return refuse("Couldn't find the tab's shell.")
         screen = await self._screen_text(session)
         state = restart.claude_composer(screen or "")
         if state != "ready":
@@ -1018,13 +1037,25 @@ class AgentMonitorServer:
                 # Separate Enter, so Claude reads a key press, not pasted text.
                 await asyncio.sleep(0.3)
                 await session.async_send_text("\r")
+                prompt = asyncio.ensure_future(prompts.async_get())
                 try:
-                    await asyncio.wait_for(prompts.async_get(), restart.PROMPT_TIMEOUT_SECONDS)
-                except asyncio.TimeoutError:
+                    outcome = await self._wait_for_shell(session, claude_pid, prompt, pane_id)
+                finally:
+                    prompt.cancel()
+                if outcome == "stayed":
                     return refuse(
-                        "Claude didn't exit within 15 seconds. Nothing else was typed; "
-                        "check the tab."
+                        "You chose to stay, so Claude kept running. Nothing else was typed."
                     )
+                if outcome != "back":
+                    return refuse(
+                        "Claude didn't exit in time. Nothing else was typed; check the tab."
+                    )
+            shell_folder = await asyncio.to_thread(restart.process_cwd, shell_pid)
+            if shell_folder is None or os.path.realpath(shell_folder) != os.path.realpath(folder):
+                return refuse(
+                    "Claude exited, but the tab's shell isn't in the session's folder. "
+                    "Nothing else was typed."
+                )
             await session.async_send_text(restart.resume_line(claude_id) + "\r")
         except Exception as error:
             print(f"agentsidebar: restart failed ({type(error).__name__})")
@@ -1032,6 +1063,151 @@ class AgentMonitorServer:
         finally:
             self._restarting.discard(pane_id)
         return {"session": pane_id, "ok": True, "message": "Restarted."}
+
+    async def _wait_for_shell(
+        self, session: Any, claude_pid: int, prompt: asyncio.Future[Any], pane_id: str = ""
+    ) -> str:
+        """Wait for Claude to exit and the shell to be back: "back", "stayed" or "timeout".
+
+        Shell Integration reports the prompt, but shells started before it was
+        installed never do. So also accept: Claude's process has ended and the
+        tab's foreground job is a shell again.
+
+        With tasks running in the background, /exit asks what to do with them.
+        Restart never answers: it tells the person to answer in the tab and
+        waits up to 2 minutes. Choosing "Stay" ends the restart.
+        """
+        deadline = time.monotonic() + restart.PROMPT_TIMEOUT_SECONDS
+        asked = False
+        next_look = 0.0
+        while time.monotonic() < deadline:
+            if prompt.done():
+                return "back"
+            if claude_pid and not restart.process_alive(claude_pid):
+                try:
+                    job = await session.async_get_variable("jobName")
+                except Exception:
+                    job = None
+                if restart.is_shell(job):
+                    # Let the shell draw its prompt; typed text would wait for it anyway.
+                    await asyncio.sleep(0.3)
+                    return "back"
+            elif time.monotonic() >= next_look:
+                next_look = time.monotonic() + 0.5
+                screen = await self._screen_text(session) or ""
+                if restart.exit_question(screen):
+                    if not asked:
+                        asked = True
+                        deadline = time.monotonic() + restart.QUESTION_TIMEOUT_SECONDS
+                        await self._broadcast_sse(
+                            "restart-progress",
+                            {"session": pane_id, "message": restart.QUESTION_NOTICE},
+                        )
+                elif asked and restart.claude_composer(screen) != "none":
+                    return "stayed"
+            await asyncio.wait({prompt}, timeout=0.25)
+        return "back" if prompt.done() else "timeout"
+
+    async def _monitor_tab_names(self) -> None:
+        while True:
+            await asyncio.sleep(5)
+            await self._sync_tab_names()
+
+    async def _sync_tab_names(self) -> None:
+        """Name each Claude Code tab after its fwdbuilder session (only the label).
+
+        Leaves a tab alone when Claude Code set its own title (/rename), and
+        gives the tab back its profile's name when Claude exits there. Does
+        nothing while fwdbuilder's data is stale.
+        """
+        if not self.fwdbuilder.fresh():
+            return
+        rows = [row.copy() for row in self._scan_cache[1]]
+        self._apply_fwdbuilder(rows)
+        wanted = {
+            row["id"]: str(row["fwd"]["name"])
+            for row in rows
+            if row.get("agent_type") == AgentType.CLAUDE.value
+            and (row.get("fwd") or {}).get("name")
+        }
+        for pane in list(self._tab_names):
+            session = self._sessions_by_id.get(pane)
+            if session is None:
+                del self._tab_names[pane]
+                continue
+            name = wanted.get(pane)
+            if name is None or await self._has_own_title(session, self._tab_names[pane]):
+                await self._restore_tab_name(pane, session)
+                del self._tab_names[pane]
+            elif name != self._tab_names[pane]:
+                await self._name_tab(pane, session, name)
+        for pane, name in wanted.items():
+            session = self._sessions_by_id.get(pane)
+            if pane in self._tab_names or session is None:
+                continue
+            # After a restart, a tab this monitor named still carries that name.
+            given = name if pane in self._originals() else ""
+            if await self._has_own_title(session, given):
+                continue
+            await self._name_tab(pane, session, name)
+
+    @staticmethod
+    async def _has_own_title(session: Any, given: str = "") -> bool:
+        """Whether the program in the tab named it itself.
+
+        Claude Code's /rename changes the tab's automatic name (autoName), so a
+        name other than the profile's, or the one this monitor gave, is its own.
+        A title set by the program (terminalTitle) counts too.
+        """
+        try:
+            title = await session.async_get_variable("terminalTitle")
+            auto = await session.async_get_variable("autoName")
+            profile = await session.async_get_profile()
+        except Exception:
+            return True  # unsure: leave the tab alone
+        return bool(title) or bool(auto and auto not in (profile.name, given))
+
+    def _originals(self) -> dict[str, str]:
+        if self._tab_originals is None:
+            try:
+                data = json.loads(self._tab_originals_path.read_text())
+            except (OSError, ValueError):
+                data = {}
+            self._tab_originals = {
+                str(k): str(v) for k, v in (data.items() if isinstance(data, dict) else [])
+            }
+        return self._tab_originals
+
+    def _save_originals(self) -> None:
+        originals = self._originals()
+        live = set(self._sessions_by_id)
+        if live:  # forget tabs that are gone
+            for pane in [p for p in originals if p not in live]:
+                del originals[pane]
+        with contextlib.suppress(OSError):
+            restoration.save_json(self._tab_originals_path, originals)
+
+    async def _name_tab(self, pane: str, session: Any, name: str) -> None:
+        """Name a tab, remembering its own name the first time."""
+        originals = self._originals()
+        if pane not in originals:
+            try:
+                profile = await session.async_get_profile()
+                originals[pane] = profile.name or ""
+            except Exception:
+                return
+            self._save_originals()
+        await session.async_set_name(name)
+        self._tab_names[pane] = name
+
+    async def _restore_tab_name(self, pane: str, session: Any) -> None:
+        """Give a tab back the name it had before this monitor named it."""
+        original = self._originals().pop(pane, None)
+        self._save_originals()
+        if original is None:
+            return
+        with contextlib.suppress(Exception):
+            await session.async_set_name(original)
 
     def _elsewhere(self) -> list[dict[str, Any]]:
         """The person's sessions with no pane in this Mac's iTerm2 (docs/connect-design.md)."""
@@ -1088,6 +1264,7 @@ class AgentMonitorServer:
             "connect": connection.connect,
             "cancel": connection.cancel,
             "disconnect": connection.disconnect,
+            "dismiss-notice": connection.dismiss_notice,
             "hide": lambda: connection.set_hidden(True),
             "show": lambda: connection.set_hidden(False),
             "open": connection.open_home,

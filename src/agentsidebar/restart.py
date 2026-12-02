@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import os
 import re
+import subprocess
 from pathlib import Path
 from typing import Literal
 
@@ -20,8 +21,33 @@ CLAUDE_SESSION_ID = re.compile(r"[A-Za-z0-9-]{1,64}")
 EXIT_LINE = "/exit"
 PROMPT_MARK = "\u276f"  # Claude Code's prompt mark
 PROMPT_TIMEOUT_SECONDS = 15.0
+# /exit with tasks running asks what to do with them; the person answers.
+QUESTION_TIMEOUT_SECONDS = 120.0
+QUESTION_NOTICE = (
+    "Claude is asking what to do with tasks still running. "
+    "Answer in the tab, and Restart will continue."
+)
 
 Composer = Literal["ready", "busy", "text", "none"]
+
+
+SHELLS = {"zsh", "bash", "fish", "sh", "ksh", "tcsh", "dash", "nu"}
+
+
+def process_alive(pid: int) -> bool:
+    """Whether a process still exists (signal 0 checks without sending anything)."""
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
+
+
+def is_shell(job_name: object) -> bool:
+    """iTerm2's jobName for a pane whose foreground job is a shell (`-zsh` for login shells)."""
+    return isinstance(job_name, str) and job_name.strip().lstrip("-") in SHELLS
 
 
 def resume_line(claude_session_id: str) -> str:
@@ -46,6 +72,70 @@ def transcript_exists(claude_session_id: str, home: Path | None = None) -> bool:
         except OSError:
             continue
     return False
+
+
+def project_folder_name(folder: str) -> str:
+    """Claude Code's name for a folder's transcripts: every non-alphanumeric becomes `-`."""
+    return re.sub(r"[^A-Za-z0-9]", "-", folder)
+
+
+def transcript_in_folder(claude_session_id: str, folder: str, home: Path | None = None) -> bool:
+    """`claude --resume <id>` only finds a session from the folder it was started in."""
+    if not CLAUDE_SESSION_ID.fullmatch(claude_session_id) or not folder.startswith("/"):
+        return False
+    config = os.environ.get("CLAUDE_CONFIG_DIR")
+    roots = [Path(config)] if config else []
+    roots.append((home or Path.home()) / ".claude")
+    name = project_folder_name(folder)
+    return any(
+        (root / "projects" / name / f"{claude_session_id}.jsonl").is_file() for root in roots
+    )
+
+
+def process_cwd(pid: int) -> str | None:
+    """A process's current folder, read locally with lsof; None when unknown."""
+    if pid <= 0:
+        return None
+    try:
+        result = subprocess.run(
+            ["/usr/sbin/lsof", "-a", "-p", str(pid), "-d", "cwd", "-Fn"],
+            capture_output=True,
+            text=True,
+            timeout=5,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    for line in result.stdout.splitlines():
+        if line.startswith("n/"):
+            return line[1:]
+    return None
+
+
+def parent_pid(pid: int) -> int | None:
+    """The parent process: for Claude Code, the tab's shell."""
+    if pid <= 0:
+        return None
+    try:
+        result = subprocess.run(
+            ["/bin/ps", "-o", "ppid=", "-p", str(pid)],
+            capture_output=True,
+            text=True,
+            timeout=5,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    text = result.stdout.strip()
+    return int(text) if text.isdigit() else None
+
+
+def exit_question(screen_text: str) -> bool:
+    """Claude Code's question on /exit while background tasks run."""
+    lines = [line.strip() for line in screen_text.splitlines() if line.strip()][-15:]
+    return any("Exit and stop tasks" in line for line in lines) and any(
+        "Stay" in line for line in lines
+    )
 
 
 def claude_composer(screen_text: str) -> Composer:

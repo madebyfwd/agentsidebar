@@ -8,6 +8,7 @@ import hashlib
 import json
 import stat
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -664,7 +665,8 @@ async def test_restart_refuses_without_typing(sessions_fake: Any, tmp_path: Path
     connection._retry_at = 0
     await connection.refresh()
     result = await server._restart_one(PANE)
-    assert "transcript" in result["message"] or "prompt" in result["message"]
+    # Its row has no Claude process here, so the folder check refuses before any typing.
+    assert "folder" in result["message"]
 
     assert "no longer runs" in (await server._restart_one("OTHER"))["message"]
     assert pane.typed == [], "nothing is typed when a check fails"
@@ -860,4 +862,61 @@ async def test_sections_route_only_from_the_panel(sessions_fake: Any, tmp_path: 
     request = make_mocked_request("POST", "/api/sections", headers={"Origin": "https://x.example"})
     with pytest.raises(web.HTTPForbidden):
         await server._handle_sections(request)
+    await connection.close()
+
+
+class FakeTab:
+    """An iTerm2 session as far as tab naming sees it."""
+
+    def __init__(self, auto: str = "Chat", title: str | None = None) -> None:
+        self.auto, self.title, self.names, self.profile = auto, title, [], "Chat"
+
+    async def async_get_variable(self, name: str) -> str | None:
+        return {"autoName": self.auto, "terminalTitle": self.title}.get(name)
+
+    async def async_get_profile(self) -> Any:
+        return SimpleNamespace(name=self.profile)
+
+    async def async_set_name(self, name: str) -> None:
+        self.names.append(name)
+        # As in iTerm2: the tab's own profile copy and automatic name both change.
+        self.auto = self.profile = name
+
+
+async def test_tabs_take_their_session_name(sessions_fake: Any, tmp_path: Path) -> None:
+    from agentsidebar.server import AgentMonitorServer
+
+    renamed_pane = "44444444-0000-0000-0000-000000000000"
+    sessions_fake.sessions = [
+        session(name="Fix login"),
+        session(id="s4", itermSessionId=renamed_pane, name="Fix login 2"),
+    ]
+    connection, _, _ = connected(sessions_fake, tmp_path)
+    await connection.refresh()
+    server = AgentMonitorServer(connection=None, fwdbuilder=connection)  # type: ignore[arg-type]
+    server._tab_originals_path = tmp_path / "tab-names.json"
+    tab, renamed = FakeTab(), FakeTab(auto="Security Checklist")  # renamed with /rename
+    server._sessions_by_id = {PANE: tab, renamed_pane: renamed}  # type: ignore[dict-item]
+    row: dict[str, Any] = {"id": PANE, "agent_type": "claude", "agent_state": "idle"}
+    server._scan_cache = (1.0, [row, {**row, "id": renamed_pane}])  # type: ignore[list-item]
+
+    await server._sync_tab_names()
+    await server._sync_tab_names()
+    assert tab.names == ["Fix login"], "named once, and the name doesn't flicker"
+    # A restarted monitor still knows the tab's own name.
+    server._tab_names, server._tab_originals = {}, None
+    await server._sync_tab_names()
+    assert tab.names == ["Fix login", "Fix login"]
+    assert renamed.names == [], "a name Claude Code set is left alone"
+
+    # Claude exits in the tab: the tab gets the profile's name back.
+    server._scan_cache = (2.0, [{**row, "agent_type": ""}])  # type: ignore[list-item]
+    await server._sync_tab_names()
+    assert tab.names == ["Fix login", "Fix login", "Chat"]
+
+    # Stale data from fwdbuilder changes nothing.
+    server._scan_cache = (3.0, [row])  # type: ignore[list-item]
+    connection._last_success = -1e9
+    await server._sync_tab_names()
+    assert tab.names == ["Fix login", "Fix login", "Chat"]
     await connection.close()

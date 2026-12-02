@@ -618,6 +618,11 @@ class FwdbuilderConnection:
             self._finish("not_connected", notice)
         await self._changed()
 
+    async def dismiss_notice(self) -> None:
+        """The person closed the bottom line's notice."""
+        self._notice = ""
+        await self._changed()
+
     async def restart_notice_seen(self) -> None:
         """The person ticked "Don't show this again" on Restart's first-use notice."""
         self.stored.restart_notice_seen = True

@@ -789,7 +789,12 @@ render({...base, state: 'disconnected'});
 assert.equal(line().text, 'Disconnected from fwdbuilder · Connect again');
 
 render({...base, state: 'not_connected', notice: 'The code expired.'});
-assert.equal(line().text, 'Connect to fwdbuilder The code expired.');
+const noticeRow = line().children.at(-1);
+assert.equal(noticeRow.children[0].textContent, 'The code expired.');
+const closeNotice = noticeRow.children[1];
+assert.equal(closeNotice.title, 'Dismiss', 'every notice can be closed');
+closeNotice.listeners.click[0]({stopPropagation() {}});
+assert.deepEqual(posts.pop(), ['/api/fwdbuilder', {action: 'dismiss-notice'}]);
 console.log('DONE fwdbuilder line');
 """,
         ],

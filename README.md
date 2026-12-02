@@ -1,132 +1,416 @@
 <!-- Changed for agentsidebar (madebyfwd), 2026-12-02: renamed from iterm-agents to agentsidebar;
-     added the fwdbuilder sections. -->
+     added the fwdbuilder sections; now the only README (the Chinese one was dropped). -->
 
 # agentsidebar
 
-[简体中文](README.md) | [English](README.en.md)
+An iTerm2 toolbelt panel that watches your terminal sessions and shows which
+coding agents are running, including Claude Code, Codex, Cursor Agent, Devin,
+Kimi Code, Qoder CN, and Antigravity CLI. See at a glance which turn is still
+working and which just finished, then click through to that pane.
 
-在 iTerm2 工具栏（Toolbelt）里一眼看到所有 AI 编程智能体的状态：谁在运行、谁已完成、谁在空闲。点击会话即可跳到对应窗格，接手下一步
+![The full iTerm2 window with terminal panes and the Agent Sidebar toolbelt on the right](docs/iterm-window.png)
 
-![完整的 iTerm2 窗口：左侧为终端窗格，右侧为 Agent Sidebar 面板](docs/iterm-window.png)
+## Supported agents
 
-支持 Claude Code、Codex、Cursor Agent、Devin CLI、Kimi Code、Qoder CN CLI 和 Antigravity CLI（`agy`）。
+| Agent        | Detected process                                     |
+| ------------ | ---------------------------------------------------- |
+| Claude Code  | `claude`, native `claude/versions/<version>`, or Node on `@anthropic-ai/claude-code/cli.js` |
+| Codex        | `codex`                                              |
+| Cursor Agent | `cursor-agent` (or `node`/`agent` on its `index.js`) |
+| Devin CLI    | `devin`                                              |
+| Kimi Code    | `kimi` / `kimi-code`                                 |
+| Qoder CN CLI | `qodercn` / `qoderclicn`                             |
+| Antigravity CLI | `agy`                                             |
 
-- **实时状态**：`running`（处理中）、`done`（本轮刚结束）、`idle`（空闲）
-- **一键跳转**：点击会话，聚焦对应终端窗格
-- **按仓库分组**：worktree 归入主仓库，还可创建带名称和颜色的自定义分组
-- **搜索**：按会话、仓库、分组、分支或智能体查找
-- **可与 [fwdbuilder](https://fwdbuilder.com) 配合使用**（可选）：按应用分组会话并显示 fwdbuilder 的状态，见下文“可选：连接 fwdbuilder”
+## What you get
 
-所有数据都留在你的 Mac 上：监控程序读取本地进程、Git 仓库和 iTerm2 中可见的终端文本，面板服务只监听 `127.0.0.1`。连接 fwdbuilder 是可选的，并且只下载数据（见下文）。
+- **Multiple windows** — an Agent Sidebar panel in every iTerm2 window.
+- **Live status** — `running` (working), `done` (just finished), or `idle`.
+- **Repo grouping** — worktrees share their main repo's section. Create named, colored groups inside it.
+- **Click to jump** — focus a session's terminal pane.
+- **Search** — find sessions by name, repo, group, branch, or agent.
+- **Works with [fwdbuilder](https://fwdbuilder.com)** — optional: group sessions
+  by app and see fwdbuilder's status. See [Optional: connect to fwdbuilder](#optional-connect-to-fwdbuilder).
 
-## 安装
+Everything stays on your Mac. The monitor reads local processes, git
+repositories, and the visible text of your iTerm2 sessions; it serves the panel
+only on `127.0.0.1` and sends nothing over the network. Connecting to
+fwdbuilder is optional and only downloads (see below).
 
-需要 macOS 和 [iTerm2](https://iterm2.com/)，以及至少一个已安装并登录的智能体 CLI（agentsidebar 只监控，不会安装或启动它们）。
+## Requirements
 
-**1. 配置 iTerm2**
+- **macOS with [iTerm2](https://iterm2.com/)**, open while the monitor runs.
+- iTerm2's **Python API** and **Shell Integration** enabled
+  ([steps below](#set-up-iterm2)).
+- **Git** for repo information and manual cloning. If `git --version` fails,
+  run `xcode-select --install`, finish Apple's Command Line Tools installation,
+  then retry.
+- Python ≥ 3.10. The quick installer sets up Python and
+  **[uv](https://docs.astral.sh/uv/getting-started/installation/)** for you.
+- At least one supported agent CLI, installed and signed in separately.
+  agentsidebar monitors your existing CLIs; it does not install or launch them.
 
-- 按 `Cmd+,`，打开 **General → Magic**，勾选 **Enable Python API**
-- 选择 **iTerm2 → Install Shell Integration**，完成后按 `Cmd+T` 开一个新标签页（用于显示仓库和分支）
+## Quick start
 
-**2. 在 iTerm2 中运行安装命令**
+Set up iTerm2, run the installer, and reopen iTerm2 to get started.
+
+### Set up iTerm2
+
+Open iTerm2. If you have not installed it yet, download it from
+[iterm2.com](https://iterm2.com/) and move it into **Applications**.
+
+1. **Enable the Python API** — press `Cmd+,`, open **General → Magic**, and
+   tick **Enable Python API**. Restart iTerm2 if it asks.
+2. **Enable Shell Integration** — choose **iTerm2 → Install Shell
+   Integration**, follow the prompts, and open a new tab with `Cmd+T`. It
+   lets the panel show repo and branch information. See
+   [iTerm2's Shell Integration guide](https://iterm2.com/documentation-shell-integration.html).
+
+### Install
+
+Paste this command into an iTerm2 tab:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/madebyfwd/agentsidebar/main/install.sh | bash
 ```
 
-脚本会自动配置 uv、Python 和依赖，并设置随 iTerm2 自动启动。默认装在 `~/.local/share/agentsidebar`，不需要 Homebrew 或 `sudo`。如果 `git --version` 报错，先运行 `xcode-select --install`。
+The [installer](install.sh) sets up uv, Python, dependencies, and automatic
+startup with iTerm2. It installs under
+`~/.local/share/agentsidebar` and requires no Homebrew or `sudo`.
 
-**3. 重启 iTerm2**
+### Start using it
 
-按 `Cmd+Q` 退出后重新打开，右侧会出现 **Agent Sidebar** 面板（没有的话选择 **View → Show Toolbelt**）。工具栏里默认还会显示 iTerm2 自带的 **Profiles** 工具；想让侧边栏占满工具栏，在菜单栏的 **Toolbelt** 菜单中取消勾选 **Profiles**。拖动工具栏左边缘可调整宽度。在终端里运行 `claude`、`codex` 等智能体，面板就会显示它们。
+1. When installation finishes, press `Cmd+Q` to quit iTerm2, then reopen it.
+2. The **Agent Sidebar** panel should appear on the right. If it is hidden, choose
+   **View → Show Toolbelt**.
+   iTerm2's own **Profiles** tool also shows there by default. To give the
+   sidebar the whole toolbelt, open the **Toolbelt** menu in the menu bar and
+   untick **Profiles**. Drag the toolbelt's left edge to resize it.
+3. In a terminal, enter your project and run an installed agent such as
+   `claude` or `codex`. Its session status appears in the panel; click to jump
+   to its pane.
 
-## 使用
+## Installation options
 
-- **done** 只表示本轮已结束，不代表任务成功。点击会话会清除完成标记
-- 右键会话：添加标签、加入分组、标记为已读、上移或下移
-- 拖动卡片或分组标题可调整顺序；把卡片拖到分组上即可加入
-- 右键分组标题：改名、换颜色、解散分组（保留会话），或在确认后关闭组内所有会话
-- 按住 `Cmd`、`Ctrl` 或 `Shift` 点击可多选，`Esc` 取消
-- `Cmd+Shift+M` 打开当前窗口的面板并聚焦搜索框；`↑` / `↓` 选择，`Enter` 跳转
+### Manual startup and updates
 
-## 可选：连接 fwdbuilder
+To start the installed monitor manually:
 
-agentsidebar 可以完全独立使用。如果你在用 [fwdbuilder](https://fwdbuilder.com)，连接后可以：
-
-- 按 fwdbuilder 空间里的应用为会话分组；
-- 为 Claude Code 会话显示 fwdbuilder 的状态：等待你确认、轮到你、正在做什么、对应的路线图条目，以及 Remote Control 是否开启（需要在 Claude Code 中安装 fwdbuilder 插件）；
-- 点击应用标题，打开它在 fwdbuilder.com 上的页面。
-- 按 fwdbuilder 排序（⇅）：应用按 fwdbuilder 的顺序排列，每个应用内等待你确认的会话在前，其余按最近变化排列。之后不会自动移动；右键点击应用标题可移动它。
-- 在面板底部一行中查看其他地方的会话（其他终端、云端或另一台 Mac）。
-
-连接方法：点击面板底部的 **Connect to fwdbuilder**，浏览器会打开 fwdbuilder 页面，批准这台 Mac 即可。侧边栏会获得自己的只读密钥：只能读取你的应用和会话，不能做任何修改。它会出现在 fwdbuilder 设置里的已连接 Mac 列表中，可以随时断开。不用 fwdbuilder？可以在面板中隐藏这个链接。
-
-侧边栏只从 fwdbuilder 下载数据。终端文本、进程和对话记录始终留在你的 Mac 上。
-
-### Agent Sidebar 会在终端中输入什么
-
-只有在连接了 fwdbuilder，并且你点击了 **Restart session**（会话卡片的右键菜单）、卡片上的 “update” 标记，或 **Restart N sessions for the update** 时，侧边栏才会在该标签页中输入以下两行，且仅此两行：
-
-```
-/exit
-claude --resume <会话的 id>
+```bash
+"$HOME/.local/share/agentsidebar/venv/bin/agentsidebar"
 ```
 
-输入之前，它会当场检查该标签页：Claude Code 必须停在空的输入框。如果它正在工作、有问题等你回答，或输入框里已有文字，就什么都不输入，并在面板中说明原因。第二行只在 shell 提示符重新出现后才输入（依靠 iTerm2 的 Shell Integration）；如果 15 秒内没有出现，就不再输入任何内容。fwdbuilder 无法让侧边栏输入任何东西；第一次重启时会先显示将要输入的确切文本。
+Rerun the installer command to update, then restart the monitor to load the
+new version. Keep its installation folder in place for AutoLaunch to work.
 
-## 更新与卸载
+If you already have a checkout, you can install your local version with:
 
-**更新**：再次运行安装命令，然后重启 iTerm2。
+```bash
+bash install.sh --source .
+```
 
-**卸载**：
+Use `--no-autolaunch` for manual startup only. If an existing wrapper differs,
+the installer will stop rather than overwrite it; use `--force-autolaunch`
+when you intend to replace it. For example:
+
+```bash
+bash install.sh --source . --no-autolaunch
+bash install.sh --source . --force-autolaunch
+```
+
+Run `bash install.sh --help` for all options, including a custom install folder.
+
+### Manual setup with uv
+
+Finish [Set up iTerm2](#set-up-iterm2) first. Keep the checkout in a location
+you plan to keep if you want automatic startup later. Run the terminal commands
+below inside iTerm2.
+
+1. **Install uv** if you do not already have it. With Homebrew:
+
+   ```bash
+   brew install uv
+   ```
+
+   Without Homebrew, follow the
+   [uv installation guide](https://docs.astral.sh/uv/getting-started/installation/).
+
+2. **Clone, install, and start the monitor:**
+
+   ```bash
+   git clone https://github.com/madebyfwd/agentsidebar.git
+   cd agentsidebar
+   uv sync
+   uv run agentsidebar
+   ```
+
+   Keep this command running in its tab or pane. Press `Ctrl+C` there to stop
+   the monitor. To start it again, run `uv run agentsidebar` from the checkout.
+
+The **Agent Sidebar** panel opens in each window's toolbelt. If it is hidden, use
+**View → Show Toolbelt**.
+
+## Check that it works
+
+1. If you started the monitor in a terminal, it should print something like:
+
+   ```text
+   agentsidebar: running (http://127.0.0.1:50123/)
+   agentsidebar: Ctrl+C to stop
+   ```
+
+   The port is chosen automatically and may differ from this example. With
+   automatic startup there is no terminal to watch: the **Agent Sidebar** panel
+   appearing is the check, and `pgrep -fl agentsidebar` lists the running
+   monitor.
+
+2. Press `Cmd+T` to open another tab, change into a git repository, and launch
+   a supported CLI you already use, such as `claude` or `codex`.
+
+3. Find that session in **Agent Sidebar**. You should see its agent badge and, with
+   Shell Integration active, its repo/branch information.
+
+4. Submit a prompt and watch the status change to **running**, then **done**
+   when the monitor observes the turn ending. Click its row to focus that pane
+   and clear the done mark. Detection depends on the signals described below.
+
+## Automatic startup
+
+The macOS installer sets up AutoLaunch by default. The commands below are for
+manual installations; installer users can replace `uv run agentsidebar` with
+`"$HOME/.local/share/agentsidebar/venv/bin/agentsidebar"`.
+
+After checking that manual startup works, press `Ctrl+C` in the monitor's
+terminal, then install the AutoLaunch wrapper from the checkout:
+
+```bash
+uv run agentsidebar --install-autolaunch
+```
+
+Then quit and reopen iTerm2. You can now use the panel without keeping a
+dedicated monitor tab open.
+
+The wrapper is written to
+`~/Library/Application Support/iTerm2/Scripts/AutoLaunch/agentsidebar.py`,
+separate from it2ag's autolaunch script. Only one monitor instance runs at a
+time; starting another prints `agentsidebar: already running` and exits.
+
+Manual uv installations record the checkout's absolute path; keep the checkout
+and `.venv` in place. The installer records the installed executable's absolute
+path; keep its installation folder in place. If you move a manual checkout,
+recreate its virtual environment at the new location and reinstall the wrapper with:
+
+```bash
+uv run agentsidebar --install-autolaunch --force
+```
+
+Use `--force` only when you intend to replace the existing wrapper. The same
+command updates an older wrapper to use the current installation.
+
+### Disable automatic startup
+
+Remove this project's wrapper:
 
 ```bash
 rm "$HOME/Library/Application Support/iTerm2/Scripts/AutoLaunch/agentsidebar.py"
+```
+
+Removing it prevents future automatic launches; it does not stop an already
+running monitor. Quit and reopen iTerm2 after removing it. You can still start
+the monitor manually with the command under
+[Installation options](#installation-options).
+
+## Uninstall
+
+Remove the AutoLaunch wrapper as shown above, stop the monitor, then delete the
+installation:
+
+```bash
 pkill -f 'bin/agentsidebar'
 rm -rf "$HOME/.local/share/agentsidebar"
 ```
 
-只想关闭自动启动时，只删第一行的脚本即可，之后仍可手动运行 `"$HOME/.local/share/agentsidebar/venv/bin/agentsidebar"`。
+Use your own folder if you installed with `--install-dir`; for a manual setup,
+delete the checkout instead. uv may also keep a downloaded Python and a cache
+under `~/.local/share/uv` and `~/.cache/uv`; remove those only if nothing else
+uses uv.
 
-面板空白或卡住时，运行 `"$HOME/.local/share/agentsidebar/venv/bin/agentsidebar" --reload-panel` 重建面板，不影响终端会话。不想自动启动时，可以保持 `agentsidebar` 命令在一个标签页里运行，`Ctrl+C` 停止；需要固定端口时加 `--port 50123`。
+## Usage
 
-<details>
-<summary>从源码安装（开发者）</summary>
+- **done** means the current turn ended, not that the task succeeded. Clicking
+  the session clears its done mark.
+- Right-click a session to add a label or mark it read. Labels disappear when
+  the session or monitor exits.
+- Drag a session card or group header to reorder it within its repo or group.
+  You can also right-click it and choose **Move up** or **Move down**.
+- Choose **Add to group…** from a session's menu or drop its card onto a group's
+  center to join it. Drop a loose card near the top or bottom of a group header
+  to place it beside the group. Drop a grouped card onto the repo header to
+  ungroup it.
+- A new group starts at its session card's position. Click its name to collapse
+  it. Right-click the group header to rename, recolor, or ungroup it.
+- **Close group…** closes the group's terminal sessions after you confirm.
+  Choose **Ungroup sessions** to dissolve the group and keep the sessions open.
+- `Cmd`-, `Ctrl`-, or `Shift`-click cards to select several, and `Esc`
+  to clear. Right-click a selected card to add the selection to a group (same repo only),
+  remove it from groups, or close it after you confirm.
+- Groups and custom order are shared by open panels while the monitor runs.
+  A group disappears when its last member leaves.
+- `Cmd+Shift+M` opens the toolbelt in the current window and focuses search.
 
-先完成上面的 iTerm2 配置，再在 iTerm2 中执行：
+With the panel focused, use `↑` / `↓` to select a session and `Enter` to jump
+to its pane. `Shift+F10` opens the action menu for the selected session or
+focused group header. `Escape` closes a menu or returns to search.
 
-```bash
-git clone https://github.com/madebyfwd/agentsidebar.git
-cd agentsidebar
-uv sync
-uv run agentsidebar                       # 手动运行；Ctrl+C 停止
-uv run agentsidebar --install-autolaunch  # 可选：随 iTerm2 自动启动
+## Optional: connect to fwdbuilder
+
+agentsidebar works fully on its own. If you use [fwdbuilder](https://fwdbuilder.com),
+you can connect the sidebar to it to:
+
+- group sessions by app, using the apps in your fwdbuilder space;
+- show fwdbuilder's status for Claude Code sessions: waiting for your OK, your
+  turn, what it's working on, its roadmap item, and Remote Control on or off
+  (this needs the fwdbuilder plugin in Claude Code);
+- open an app's page on fwdbuilder.com from its heading.
+- name each Claude Code tab after its session (unless you renamed it with
+  `/rename`); the tab gets its usual name back when Claude exits.
+- sort like fwdbuilder (⇅): apps in fwdbuilder's order, and in each app the
+  sessions waiting for your OK first, then the latest. Nothing moves on its own
+  after that; right-click an app heading to move it.
+- see your sessions elsewhere (other terminals, the cloud, another Mac) in one
+  line at the bottom.
+
+To connect, click **Connect to fwdbuilder** at the bottom of the panel. A
+fwdbuilder page opens in your browser so you can approve this Mac. The sidebar
+gets its own read-only key: it can read your apps and sessions but cannot change
+anything. It is listed with your connected Macs in fwdbuilder's settings, where
+you can disconnect it. Don't use fwdbuilder? Hide the link from the panel.
+
+The sidebar only downloads from fwdbuilder. Screen text, processes, and
+transcripts never leave your Mac.
+
+### What Agent Sidebar types into your terminal
+
+Only when you connect fwdbuilder, and only when you click **Restart session**
+(in a card's right-click menu), the "update" mark on a card, or **Restart N
+sessions for the update**. It then types exactly two lines into that tab:
+
+```
+/exit
+claude --resume <the session's id>
 ```
 
-也可以用本地仓库运行安装脚本：`bash install.sh --source .`（`--no-autolaunch` 不设置自动启动，`--force-autolaunch` 覆盖已有的启动脚本，`--help` 查看全部选项）。
+Before typing, it checks the tab at that moment: Claude Code must be waiting
+at an empty message box. If it's working, a question is open, or you've
+typed something, nothing is typed and the panel says why. It also checks
+that the session's transcript belongs to the folder Claude runs in, since
+`claude --resume` only finds a session from that folder. The second line is
+typed only once Claude has exited and your shell is back in that same folder;
+if that doesn't happen within 15 seconds, nothing more is typed. If Claude asks
+what to do with tasks still running (such as a dev server), the sidebar never
+answers for you: it asks you to answer in the tab and waits up to 2 minutes.
+Choosing "Stay" ends the restart.
+Nothing from fwdbuilder can make the sidebar type, and the first restart shows
+you the exact text before it types.
 
-开发命令：
+## Troubleshooting
+
+**The panel is blank after updating iTerm2.** iTerm2 may ask to install its
+Python runtime again. Accept, and wait for it to finish: the panel appears
+once it's done.
+
+**Tabs are gone after iTerm2 quits or updates.** By default iTerm2 follows
+macOS's "Close windows when quitting an application" (System Settings >
+Desktop & Dock), which is on by default. Untick it, and in iTerm2 Settings >
+General > Startup keep "Use System Window Restoration Setting". The panel shows
+a note while this would lose your tabs; it only reads the settings, never
+changes them.
+
+If the Agent Sidebar panel is blank or frozen while the monitor is running, rebuild
+its panels without restarting your terminal sessions:
 
 ```bash
-uv run pytest            # 测试
+uv run agentsidebar --reload-panel
+```
+
+For installer users, use
+`"$HOME/.local/share/agentsidebar/venv/bin/agentsidebar" --reload-panel`.
+This resets panel searches and collapse state, while keeping the monitor's
+groups, labels, and completion marks. The monitor must have started with this version
+for the recovery command to discover its address.
+
+Requests have an eight-second deadline and failed refreshes retry with backoff.
+The panel keeps its last good cards and shows **Updates paused** when data is
+stale. A lightweight JavaScript health check runs every 15 seconds; a confirmed
+visible, active panel that stops acknowledging it can be rebuilt after 60
+seconds, with a five-minute cooldown. Hidden panels, active searches/edits, and
+sleep/wake grace periods suppress automatic recovery. JavaScript health cannot
+detect every GPU rendering failure; use `--reload-panel` if the sidebar remains
+blank. Local `/api/diagnostics` reports scan freshness, monitor state, and panel
+responsiveness without terminal text.
+
+| Symptom | What to check |
+| --- | --- |
+| Panel missing or failing to load | Press `Cmd+Shift+M`; if it still fails, check the [Python API settings](#set-up-iterm2) and try [manual startup](#manual-startup-and-updates). |
+| Repo or branch missing | Enable Shell Integration, open a new tab, and enter a git repository. |
+| Agent not detected | Run a supported CLI in a local iTerm2 pane. Remote agents over SSH and desktop apps are not supported. |
+| Incorrect status | Detection uses processes and English screen hints, which can change between CLI versions. See [How detection works](#how-detection-works). |
+| `already running` | The monitor is already active; use its existing panel. |
+| Automatic startup fails | Check that the installation folder still exists, try manual startup, then reinstall the wrapper using [Automatic startup](#automatic-startup). |
+
+To inspect the available commands or report your version:
+
+```bash
+uv run agentsidebar --help
+uv run agentsidebar --version
+```
+
+The local server selects an available port by default. If you need a fixed
+port, use `uv run agentsidebar --port 50123`; choose an unused port.
+
+## How detection works
+
+Local CLI processes identify agent sessions. Child processes, system activity
+signals, and terminal screen hints indicate whether a turn is running. A
+transition from running to idle produces a **done** mark.
+
+Claude uses its `caffeinate` child as running evidence. When a known running
+turn loses that signal, the live spinner and elapsed timer above its input box
+can keep it running. Settled idle sessions need no screen polling; turns that
+never spawn `caffeinate` are not detected by this fallback. Failed screen reads
+keep the previous state rather than marking a turn done.
+
+Screen hints currently match English text only and may change between CLI
+versions. Remote agents over SSH and desktop apps are not supported. See
+[process detection](src/agentsidebar/detector.py) and
+[screen signals](src/agentsidebar/screen_signals.py) for implementation details.
+
+## Development
+
+```bash
+uv run pytest            # tests
 uv run ruff check src/   # lint
-uv run mypy src/         # 类型检查
+uv run mypy src/         # typecheck (src/ only; tests use fakes)
 ```
 
-模块职责与数据流见 [Python 架构说明](docs/architecture.md)。
+`uv sync` installs the project editable, so code in `src/` is picked up after
+restarting the monitor.
 
-</details>
+See [Python architecture](docs/architecture.md) for module responsibilities,
+the observation-to-display flow, and cache/focus state rules.
 
-## iTerm2 退出后标签页消失
+## Acknowledgements
 
-更新 iTerm2 后面板为空白：iTerm2 可能会要求重新安装它的 Python 运行时。请同意并等待安装完成，面板随后就会出现。
+agentsidebar is a fork of
+[iterm-agents](https://github.com/faithk7/iterm-agents), changed by madebyfwd
+(renamed so it can run beside the original). iterm-agents in turn builds on
+[it2ag](https://github.com/mkusaka/it2ag) by
+[@mkusaka](https://github.com/mkusaka) — the project iterm-agents is derived from.
+Its process scan, toolbelt panel, session list, git and worktree grouping,
+click-to-focus, and the Claude Code and Codex activity signals are reused
+here; the Cursor Agent, Devin, Kimi Code, and Qoder CN detection is new. See
+[NOTICE](NOTICE).
 
-iTerm2 默认遵循 macOS 的“退出应用时关闭窗口”（系统设置 > 桌面与程序坞），该选项默认开启。取消勾选它，并在 iTerm2 设置 > General > Startup 中保留 “Use System Window Restoration Setting”。会丢失标签页时，面板会显示提示；它只读取这些设置，从不修改。
+## License
 
-## 检测原理
-
-通过本地 CLI 进程识别智能体会话，再结合子进程、系统活动信号和终端屏幕提示判断是否在处理任务；从运行转为空闲时显示 **done**。屏幕提示目前只匹配英文文本。细节见[进程检测](src/agentsidebar/detector.py)和[屏幕信号](src/agentsidebar/screen_signals.py)。
-
-## 致谢与许可证
-
-本项目是 [iterm-agents](https://github.com/faithk7/iterm-agents) 的分支（fork），由 madebyfwd 修改（改名以便与原版同时运行）。iterm-agents 衍生自 [@mkusaka](https://github.com/mkusaka) 的 [it2ag](https://github.com/mkusaka/it2ag)，详见 [NOTICE](NOTICE)。许可证 GPL-2.0，见 [LICENSE](LICENSE)。
+GPL-2.0. See [LICENSE](LICENSE) and [NOTICE](NOTICE).

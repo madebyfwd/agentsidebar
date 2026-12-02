@@ -66,13 +66,18 @@ def load_hidden(path: Path) -> bool:
     return isinstance(data, dict) and data.get("restoreNoteHidden") is True
 
 
-def save_hidden(path: Path) -> None:
-    """Remember "Don't show again" (0600 file in a 0700 folder, written atomically)."""
+def save_json(path: Path, data: object) -> None:
+    """Write a private settings file (0600 in a 0700 folder), atomically."""
     path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     temporary = path.with_suffix(".tmp")
     descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(descriptor, "w") as file:
-        json.dump({"restoreNoteHidden": True}, file)
+        json.dump(data, file)
     os.replace(temporary, path)
     with contextlib.suppress(OSError):
         os.chmod(path, 0o600)
+
+
+def save_hidden(path: Path) -> None:
+    """Remember "Don't show again"."""
+    save_json(path, {"restoreNoteHidden": True})

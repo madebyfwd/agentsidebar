@@ -81,7 +81,16 @@ AGENT_MONITOR_HTML = """<!DOCTYPE html>
   }
   .fwd-link:hover { text-decoration: underline; }
   .fwd-warn { color: #d7ba7d; }
-  .fwd-notice { flex-basis: 100%; color: #d7ba7d; }
+  .fwd-notice { flex: 1; color: #d7ba7d; }
+  /* Every notice can be closed. */
+  .status-row { display: flex; align-items: flex-start; gap: 6px; }
+  .status-row #group-status { flex: 1; }
+  #group-status:empty + .status-close { display: none; }
+  .status-close {
+    border: none; background: transparent; color: #9d9d9d; cursor: pointer;
+    font-size: 13px; line-height: 1; padding: 0 2px; border-radius: 3px;
+  }
+  .status-close:hover { color: #d4d4d4; background: #3c3c3c; }
   /* WebKit resolves :window-inactive from this WebView's own NSWindow, so the
      probe's scrollbar width reveals whether the panel's window is key. */
   #owner-probe {
@@ -383,9 +392,10 @@ AGENT_MONITOR_HTML = """<!DOCTYPE html>
   .app-link:hover { color: #9cdcfe; text-decoration: none; }
   .card-repo { color: #9d9d9d; margin-right: 6px; }
   .fwd-update {
-    color: #d7ba7d; border: 1px solid #6b5a2e; border-radius: 3px;
-    padding: 0 3px; font-size: 10px; flex: none; cursor: pointer;
+    color: #1e1e1e; background: #d7ba7d; border: none; border-radius: 3px;
+    padding: 1px 6px; font-size: 10px; font-weight: 600; flex: none; cursor: pointer;
   }
+  .fwd-update:hover { background: #e8cc8f; }
   .ctx-item:disabled { color: #6b6b6b; cursor: default; }
   [data-open-url]:hover { text-decoration: underline; }
   .fwd-elsewhere { flex-basis: 100%; }
@@ -450,7 +460,11 @@ AGENT_MONITOR_HTML = """<!DOCTYPE html>
           aria-live="polite">Click here to enable the blue focus marker</button>
   <div id="owner-probe" aria-hidden="true"><div style="height: 100px"></div></div>
   <div class="connection-status" id="connection-status" role="status" hidden></div>
-  <div class="connection-status" id="group-status" role="status"></div>
+  <div class="status-row">
+    <div class="connection-status" id="group-status" role="status"></div>
+    <button type="button" class="status-close" title="Dismiss" aria-label="Dismiss"
+            onclick="document.getElementById('group-status').textContent = ''">&times;</button>
+  </div>
   <div id="sessions"><div class="no-results">Loading sessions…</div></div>
   <div class="count" id="count"></div>
   <div id="fwdbuilder" role="status"></div>
@@ -1554,9 +1568,9 @@ AGENT_MONITOR_HTML = """<!DOCTYPE html>
         fwd.item || (fwd.remote === 'on' && fwd.remoteUrl) || outdated
           ? `<div class="fwd-row">
                ${outdated
-                 ? `<span class="fwd-update" data-restart="${escAttr(s.id)}"
-                      title="Started with an older fwdbuilder plugin: restart to update"
-                      >update</span>`
+                 ? `<button type="button" class="fwd-update" data-restart="${escAttr(s.id)}"
+                      title="Restart to update (started with an older fwdbuilder plugin)"
+                      aria-label="Restart to update">&#8635; Restart to update</button>`
                  : ''}
                ${fwd.item ? openable(fwd.item.title, fwd.item.url, 'fwd-item') : ''}
                ${fwd.remote === 'on' && fwd.remoteUrl
@@ -1744,7 +1758,24 @@ AGENT_MONITOR_HTML = """<!DOCTYPE html>
         link('Connect to fwdbuilder', 'connect',
           'Group sessions by app and see their status in fwdbuilder. Right-click to hide.');
       }
-      if (state.notice) text(state.notice, 'fwd-notice');
+      if (state.notice) {
+        const row = document.createElement('div');
+        row.className = 'status-row';
+        row.style.flexBasis = '100%';
+        const notice = document.createElement('span');
+        notice.className = 'fwd-notice';
+        notice.textContent = state.notice;
+        const close = document.createElement('button');
+        close.type = 'button';
+        close.className = 'status-close';
+        close.title = 'Dismiss';
+        close.setAttribute('aria-label', 'Dismiss');
+        close.textContent = '\\u00d7';
+        close.addEventListener('click', () => fwdbuilderAction('dismiss-notice'));
+        row.appendChild(notice);
+        row.appendChild(close);
+        line.appendChild(row);
+      }
     }
 
     // Sessions with no pane on this Mac: one collapsed line, opened on click.
@@ -2028,6 +2059,12 @@ AGENT_MONITOR_HTML = """<!DOCTYPE html>
         if (eventsSource === es) renderFwdbuilder(JSON.parse(e.data));
       });
       // Catch up on changes missed while the event stream was down.
+      // Restart waits for the person to answer a question in the tab.
+      es.addEventListener('restart-progress', (e) => {
+        if (eventsSource !== es) return;
+        const data = JSON.parse(e.data);
+        if (data.message) document.getElementById('group-status').textContent = data.message;
+      });
       es.addEventListener('open', () => {
         if (eventsSource === es) {
           loadFwdbuilder();
