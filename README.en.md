@@ -84,6 +84,9 @@ startup with iTerm2. It installs under
 1. When installation finishes, press `Cmd+Q` to quit iTerm2, then reopen it.
 2. The **Agent Sidebar** panel should appear on the right. If it is hidden, choose
    **View → Show Toolbelt**.
+   iTerm2's own **Profiles** tool also shows there by default. To give the
+   sidebar the whole toolbelt, open the **Toolbelt** menu in the menu bar and
+   untick **Profiles**. Drag the toolbelt's left edge to resize it.
 3. In a terminal, enter your project and run an installed agent such as
    `claude` or `codex`. Its session status appears in the panel; click to jump
    to its pane.

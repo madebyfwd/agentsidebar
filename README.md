@@ -37,7 +37,7 @@ curl -fsSL https://raw.githubusercontent.com/madebyfwd/agentsidebar/main/install
 
 **3. 重启 iTerm2**
 
-按 `Cmd+Q` 退出后重新打开，右侧会出现 **Agent Sidebar** 面板（没有的话选择 **View → Show Toolbelt**）。在终端里运行 `claude`、`codex` 等智能体，面板就会显示它们。
+按 `Cmd+Q` 退出后重新打开，右侧会出现 **Agent Sidebar** 面板（没有的话选择 **View → Show Toolbelt**）。工具栏里默认还会显示 iTerm2 自带的 **Profiles** 工具；想让侧边栏占满工具栏，在菜单栏的 **Toolbelt** 菜单中取消勾选 **Profiles**。拖动工具栏左边缘可调整宽度。在终端里运行 `claude`、`codex` 等智能体，面板就会显示它们。
 
 ## 使用
 
