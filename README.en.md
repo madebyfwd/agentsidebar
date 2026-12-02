@@ -310,6 +310,10 @@ you the exact text before it types.
 
 ## Troubleshooting
 
+**The panel is blank after updating iTerm2.** iTerm2 may ask to install its
+Python runtime again. Accept, and wait for it to finish: the panel appears
+once it's done.
+
 **Tabs are gone after iTerm2 quits or updates.** By default iTerm2 follows
 macOS's "Close windows when quitting an application" (System Settings >
 Desktop & Dock), which is on by default. Untick it, and in iTerm2 Settings >

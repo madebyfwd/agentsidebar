@@ -1,5 +1,6 @@
 #!/bin/bash
-# Changed for agentsidebar (madebyfwd), 2026-12-02: renamed from iterm-agents to agentsidebar.
+# Changed for agentsidebar (madebyfwd), 2026-12-02: renamed from iterm-agents to agentsidebar;
+# added a hint about iTerm2's Python runtime after updates.
 # Install agentsidebar on macOS without Homebrew or a preinstalled Python.
 set -euo pipefail
 
@@ -134,6 +135,8 @@ main() {
     fi
     printf '\nManual start: %q\n' "$binary"
     printf 'Keep %s in place. Rerun the installer to update.\n' "$install_dir"
+    printf 'If the panel stays blank after an iTerm2 update, accept iTerm2'"'"'s offer to\n'
+    printf 'install its Python runtime and wait for it to finish.\n'
 }
 
 main "$@"

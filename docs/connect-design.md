@@ -183,8 +183,11 @@ the tab." (Martin, 2026-12-02.)
 
 ## Reopen my sessions (D-036 in fwdbuilder; Martin, 2026-12-02)
 
-Paused (D-036 amendment): the restore-setting check comes first, and Reopen
-waits until Martin tests whether programs survive an iTerm2 quit.
+Moved later (D-036, 2026-12-02): with macOS's "Close windows when quitting
+an application" off, quitting or updating iTerm2 brought back every tab and
+split with Claude Code still running (Martin's test). Reopen now only matters
+after a full Mac restart. The restore-setting check stays: it is what makes
+this work.
 
 After iTerm2 or the Mac restarts and sessions are gone, "Reopen my sessions"
 lists recent sessions from `GET /api/sidebar/sessions/recent` with checkboxes.

@@ -119,6 +119,8 @@ uv run mypy src/         # 类型检查
 
 ## iTerm2 退出后标签页消失
 
+更新 iTerm2 后面板为空白：iTerm2 可能会要求重新安装它的 Python 运行时。请同意并等待安装完成，面板随后就会出现。
+
 iTerm2 默认遵循 macOS 的“退出应用时关闭窗口”（系统设置 > 桌面与程序坞），该选项默认开启。取消勾选它，并在 iTerm2 设置 > General > Startup 中保留 “Use System Window Restoration Setting”。会丢失标签页时，面板会显示提示；它只读取这些设置，从不修改。
 
 ## 检测原理
