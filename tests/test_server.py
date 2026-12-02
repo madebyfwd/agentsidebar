@@ -1,3 +1,4 @@
+# Changed for agentsidebar (madebyfwd), 2026-12-02: renamed from iterm-agents to agentsidebar.
 from __future__ import annotations
 
 import asyncio
@@ -12,9 +13,9 @@ import iterm2.api_pb2
 import iterm2.rpc
 import pytest
 
-from iterm_agents.detector import AgentType, GitInfo, ProcessInfo, detect_agents
-from iterm_agents.models import AgentInfo, AgentState, SessionRow
-from iterm_agents.server import DEFAULT_HOST, AgentMonitorServer, _resolve_bound_port
+from agentsidebar.detector import AgentType, GitInfo, ProcessInfo, detect_agents
+from agentsidebar.models import AgentInfo, AgentState, SessionRow
+from agentsidebar.server import DEFAULT_HOST, AgentMonitorServer, _resolve_bound_port
 
 
 class _Line:
@@ -194,13 +195,13 @@ def _patch_iterm(monkeypatch: pytest.MonkeyPatch, app: _App) -> None:
     async def fake_get_app(_connection: object) -> _App:
         return app
 
-    monkeypatch.setattr("iterm_agents.server.iterm2.app.async_get_app", fake_get_app)
+    monkeypatch.setattr("agentsidebar.server.iterm2.app.async_get_app", fake_get_app)
     monkeypatch.setattr(
-        "iterm_agents.server.iterm2.mainmenu.MainMenu.async_get_menu_item_state",
+        "agentsidebar.server.iterm2.mainmenu.MainMenu.async_get_menu_item_state",
         app.async_get_menu_item_state,
     )
     monkeypatch.setattr(
-        "iterm_agents.server.iterm2.mainmenu.MainMenu.async_select_menu_item",
+        "agentsidebar.server.iterm2.mainmenu.MainMenu.async_select_menu_item",
         app.async_select_menu_item,
     )
 
@@ -277,7 +278,7 @@ class TestAgentMonitorServer:
             async def async_get_next_update(self) -> object:
                 return await queue.get()
 
-        monkeypatch.setattr("iterm_agents.server.iterm2.focus.FocusMonitor", Monitor)
+        monkeypatch.setattr("agentsidebar.server.iterm2.focus.FocusMonitor", Monitor)
         app = _App({"w1": True, "w2": True})
         app.terminal_windows[0].tabs = [
             _ScanTab([_ScanSession(1)], "s-1", "t1"),
@@ -288,7 +289,7 @@ class TestAgentMonitorServer:
             _ScanTab([_ScanSession(4)], "s-4", "t4"),
         ]
         _patch_iterm(monkeypatch, app)
-        monkeypatch.setattr("iterm_agents.server.detect_agents", lambda _pids: [])
+        monkeypatch.setattr("agentsidebar.server.detect_agents", lambda _pids: [])
         server = AgentMonitorServer(connection=None)  # type: ignore[arg-type]
         server._toolbelt_ready_windows = {"w1", "w2"}
         await server._scan_sessions()
@@ -297,7 +298,7 @@ class TestAgentMonitorServer:
             "An inactive tab's pane changes must not move the window's marker"
         )
         reads = AsyncMock(return_value=app)
-        monkeypatch.setattr("iterm_agents.server.iterm2.app.async_get_app", reads)
+        monkeypatch.setattr("agentsidebar.server.iterm2.app.async_get_app", reads)
         for _ in range(100):
             for tab_id, window_id in (("t1", "w1"), ("t2", "w1"), ("t3", "w2"), ("t4", "w2")):
                 queue.put_nowait(SimpleNamespace(
@@ -328,7 +329,7 @@ class TestAgentMonitorServer:
             _ScanTab([_ScanSession(2), _ScanSession(22)], "s-2", "t2"),
         ]
         _patch_iterm(monkeypatch, app)
-        monkeypatch.setattr("iterm_agents.server.detect_agents", lambda _pids: [])
+        monkeypatch.setattr("agentsidebar.server.detect_agents", lambda _pids: [])
         server = AgentMonitorServer(connection=None)  # type: ignore[arg-type]
         server._toolbelt_ready_windows = {"w1"}
         await server._scan_sessions()
@@ -339,7 +340,7 @@ class TestAgentMonitorServer:
             await release.wait()
             return app
 
-        monkeypatch.setattr("iterm_agents.server.iterm2.app.async_get_app", delayed_layout)
+        monkeypatch.setattr("agentsidebar.server.iterm2.app.async_get_app", delayed_layout)
         task = asyncio.create_task(server._scan_sessions())
         try:
             await asyncio.wait_for(started.wait(), 1)
@@ -369,7 +370,7 @@ class TestAgentMonitorServer:
         server = AgentMonitorServer(connection=None)  # type: ignore[arg-type]
         await server._refresh_focused_rows()
         reads = AsyncMock(return_value=app)
-        monkeypatch.setattr("iterm_agents.server.iterm2.app.async_get_app", reads)
+        monkeypatch.setattr("agentsidebar.server.iterm2.app.async_get_app", reads)
         await server._activate_session("s-2")
         activate.assert_awaited_once()
         reads.assert_not_awaited()
@@ -395,7 +396,7 @@ class TestAgentMonitorServer:
             async def async_get_next_update(self) -> object:
                 return await queue.get()
 
-        monkeypatch.setattr("iterm_agents.server.iterm2.focus.FocusMonitor", Monitor)
+        monkeypatch.setattr("agentsidebar.server.iterm2.focus.FocusMonitor", Monitor)
         server = AgentMonitorServer(connection=None)  # type: ignore[arg-type]
         server._window_ids = {"w1", "w2"}
         server._focused_by_window = {"w1": "s-1", "w2": "s-2"}
@@ -435,7 +436,7 @@ class TestAgentMonitorServer:
             async def async_get_next_update(self) -> object:
                 return await queue.get()
 
-        monkeypatch.setattr("iterm_agents.server.iterm2.focus.FocusMonitor", Monitor)
+        monkeypatch.setattr("agentsidebar.server.iterm2.focus.FocusMonitor", Monitor)
         server = AgentMonitorServer(connection=None)  # type: ignore[arg-type]
         started, release = asyncio.Event(), asyncio.Event()
         snapshots = []
@@ -499,7 +500,7 @@ class TestAgentMonitorServer:
         app = _App({"w1": True})
         app.terminal_windows[0].tabs = [_ScanTab(sessions, active_session_id="s-1")]
         _patch_iterm(monkeypatch, app)
-        monkeypatch.setattr("iterm_agents.server.detect_agents", lambda _pids: [])
+        monkeypatch.setattr("agentsidebar.server.detect_agents", lambda _pids: [])
         server = AgentMonitorServer(connection=None)  # type: ignore[arg-type]
         server._toolbelt_ready_windows = {"w1"}
         task = asyncio.create_task(server._scan_sessions())
@@ -684,7 +685,7 @@ class TestAgentMonitorServer:
     ) -> None:
         clock = {"now": 10.0}
         monkeypatch.setattr(
-            "iterm_agents.server.time", SimpleNamespace(monotonic=lambda: clock["now"])
+            "agentsidebar.server.time", SimpleNamespace(monotonic=lambda: clock["now"])
         )
         server = AgentMonitorServer(connection=None)  # type: ignore[arg-type]
         running = {"id": "s-1", "agent_type": "codex", "agent_state": "running"}
@@ -715,10 +716,10 @@ class TestAgentMonitorServer:
     ) -> None:
         clock = {"now": 10.0}
         monkeypatch.setattr(
-            "iterm_agents.server.time", SimpleNamespace(monotonic=lambda: clock["now"])
+            "agentsidebar.server.time", SimpleNamespace(monotonic=lambda: clock["now"])
         )
         monkeypatch.setattr(
-            "iterm_agents.detector._build_process_table",
+            "agentsidebar.detector._build_process_table",
             lambda _pids: {
                 10: ProcessInfo(pid=10, ppid=1, command="zsh"),
                 20: ProcessInfo(pid=20, ppid=10, command="codex"),
@@ -735,7 +736,7 @@ class TestAgentMonitorServer:
                 [sys.executable, "-c", f"import sys; sys.stdout.buffer.write({data!r})"], **kwargs
             )
 
-        monkeypatch.setattr("iterm_agents.detector.subprocess.run", pmset)
+        monkeypatch.setattr("agentsidebar.detector.subprocess.run", pmset)
         server = AgentMonitorServer(connection=None)  # type: ignore[arg-type]
         session = SimpleNamespace(session_id="s-1", name="")
         server._screen_text = AsyncMock(
@@ -758,7 +759,7 @@ class TestAgentMonitorServer:
     ) -> None:
         clock = {"now": 10.0}
         monkeypatch.setattr(
-            "iterm_agents.server.time", SimpleNamespace(monotonic=lambda: clock["now"])
+            "agentsidebar.server.time", SimpleNamespace(monotonic=lambda: clock["now"])
         )
         server = AgentMonitorServer(connection=None)  # type: ignore[arg-type]
         running = {"id": "s-1", "agent_type": "codex", "agent_state": "running"}
@@ -914,7 +915,7 @@ class TestAgentMonitorServer:
     async def test_frozen_footer_returns_to_idle(self, monkeypatch: pytest.MonkeyPatch) -> None:
         server = AgentMonitorServer(connection=None)  # type: ignore[arg-type]
         clock = {"now": 0.0}
-        monkeypatch.setattr("iterm_agents.server.time.monotonic", lambda: clock["now"])
+        monkeypatch.setattr("agentsidebar.server.time.monotonic", lambda: clock["now"])
         session = _Session(_FROZEN_FOOTER)
 
         assert await server._cursor_state_from_screen(session, "idle") == "running"
@@ -1075,7 +1076,7 @@ class TestAgentMonitorServer:
         app = _App({"w1": False})
         app.terminal_windows[0].tabs = [_ScanTab([_ScanSession(11)])]
         _patch_iterm(monkeypatch, app)
-        monkeypatch.setattr("iterm_agents.server.detect_agents", lambda _pids: [])
+        monkeypatch.setattr("agentsidebar.server.detect_agents", lambda _pids: [])
         server = AgentMonitorServer(connection=None)  # type: ignore[arg-type]
         calls: list[set[str]] = []
 
@@ -1129,7 +1130,7 @@ class TestAgentMonitorServer:
         other.tabs = [_ScanTab([_ScanSession(33)], active_session_id="s-33")]
         app.terminal_windows.append(other)
         _patch_iterm(monkeypatch, app)
-        monkeypatch.setattr("iterm_agents.server.detect_agents", lambda _pids: [])
+        monkeypatch.setattr("agentsidebar.server.detect_agents", lambda _pids: [])
         server = AgentMonitorServer(connection=None)  # type: ignore[arg-type]
 
         rows = await server._scan_sessions()
@@ -1175,7 +1176,7 @@ class TestAgentMonitorServer:
         # A warm sidebar still validates current ownership but needs no
         # session hierarchy refresh, even across repeated activations.
         reads = AsyncMock(return_value=app)
-        monkeypatch.setattr("iterm_agents.server.iterm2.app.async_get_app", reads)
+        monkeypatch.setattr("agentsidebar.server.iterm2.app.async_get_app", reads)
         for _ in range(10):
             response = await server._handle_panel_window(SimpleNamespace(query={}))
             assert json.loads(response.text) == {"window_id": "w2"}
@@ -1189,7 +1190,7 @@ class TestAgentMonitorServer:
             session = _ScanSession(index)
             window.tabs = [_ScanTab([session], active_session_id=session.session_id)]
         _patch_iterm(monkeypatch, app)
-        monkeypatch.setattr("iterm_agents.server.detect_agents", lambda _pids: [])
+        monkeypatch.setattr("agentsidebar.server.detect_agents", lambda _pids: [])
         server = AgentMonitorServer(connection=None)  # type: ignore[arg-type]
         await server._scan_sessions()
         app.terminal_windows.pop()
@@ -1240,7 +1241,7 @@ class TestAgentMonitorServer:
             )
         ]
         _patch_iterm(monkeypatch, app)
-        monkeypatch.setattr("iterm_agents.server.detect_agents", lambda _pids: [])
+        monkeypatch.setattr("agentsidebar.server.detect_agents", lambda _pids: [])
         calls: list[str] = []
         branch = "main"
 
@@ -1248,7 +1249,7 @@ class TestAgentMonitorServer:
             calls.append(path)
             return GitInfo(repo=path[1:], branch=branch, root_repo=path)
 
-        monkeypatch.setattr("iterm_agents.server.get_git_info", fake_git)
+        monkeypatch.setattr("agentsidebar.server.get_git_info", fake_git)
         server = AgentMonitorServer(connection=None)  # type: ignore[arg-type]
         server._toolbelt_ready_windows = {"w1"}
 
@@ -1348,7 +1349,7 @@ class TestAgentMonitorServer:
         app = _App({"w1": True})
         app.terminal_windows[0].tabs = [_ScanTab(sessions)]
         _patch_iterm(monkeypatch, app)
-        monkeypatch.setattr("iterm_agents.server.detect_agents", lambda _pids: [])
+        monkeypatch.setattr("agentsidebar.server.detect_agents", lambda _pids: [])
         server = AgentMonitorServer(connection=None)  # type: ignore[arg-type]
         server._toolbelt_ready_windows = {"w1"}
 

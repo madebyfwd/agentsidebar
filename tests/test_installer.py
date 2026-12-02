@@ -1,3 +1,4 @@
+# Changed for agentsidebar (madebyfwd), 2026-12-02: renamed from iterm-agents to agentsidebar.
 from __future__ import annotations
 
 import os
@@ -16,12 +17,12 @@ def installer_environment(tmp_path: Path) -> dict[str, str]:
     commands = tmp_path / "commands"
     commands.mkdir()
     source = tmp_path / "source with 'quotes'"
-    (source / "src/iterm_agents").mkdir(parents=True)
-    for name in ("pyproject.toml", "uv.lock", "src/iterm_agents/__main__.py"):
+    (source / "src/agentsidebar").mkdir(parents=True)
+    for name in ("pyproject.toml", "uv.lock", "src/agentsidebar/__main__.py"):
         (source / name).touch()
     archive = tmp_path / "source.tar.gz"
     with tarfile.open(archive, "w:gz") as package:
-        package.add(source, arcname="iterm-agents-main")
+        package.add(source, arcname="agentsidebar-main")
 
     scripts = {
         "uname": 'printf "%s\\n" "${ITERM_TEST_OS:-Darwin}"',
@@ -29,14 +30,14 @@ def installer_environment(tmp_path: Path) -> dict[str, str]:
         "uv": """
 printf 'uv\\n%s\\n' "$@" >> "$ITERM_TEST_LOG"
 mkdir -p "$UV_PROJECT_ENVIRONMENT/bin"
-cat > "$UV_PROJECT_ENVIRONMENT/bin/iterm-agents" <<'BINARY'
+cat > "$UV_PROJECT_ENVIRONMENT/bin/agentsidebar" <<'BINARY'
 #!/bin/bash
 printf 'binary\\n%s\\n' "$@" >> "$ITERM_TEST_LOG"
 if [[ "$*" == *--install-autolaunch* ]]; then
     exit "${ITERM_TEST_WRAPPER_EXIT:-0}"
 fi
 BINARY
-chmod +x "$UV_PROJECT_ENVIRONMENT/bin/iterm-agents"
+chmod +x "$UV_PROJECT_ENVIRONMENT/bin/agentsidebar"
 """,
         "curl": """
 printf 'curl\\n%s\\n' "$@" >> "$ITERM_TEST_LOG"
@@ -122,7 +123,7 @@ def test_download_install_bootstraps_uv_and_installs_autolaunch(
     assert result.returncode == 0, result.stderr
     log = command_log(installer_environment)
     assert "https://astral.sh/uv/install.sh\n" in log
-    assert "https://codeload.github.com/faithk7/iterm-agents/tar.gz/refs/heads/main\n" in log
+    assert "https://codeload.github.com/madebyfwd/agentsidebar/tar.gz/refs/heads/main\n" in log
     assert "--install-autolaunch\n" in log
     assert "--force\n" not in log
     assert (Path(installer_environment["ITERM_TEST_INSTALL"]) / "tools/uv").is_file()

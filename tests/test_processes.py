@@ -1,3 +1,4 @@
+# Changed for agentsidebar (madebyfwd), 2026-12-02: renamed from iterm-agents to agentsidebar.
 """Tests for native process snapshots and the ps fallback."""
 
 from __future__ import annotations
@@ -9,8 +10,8 @@ from unittest.mock import patch
 
 import pytest
 
-from iterm_agents.models import ProcessInfo
-from iterm_agents.processes import (
+from agentsidebar.models import ProcessInfo
+from agentsidebar.processes import (
     _libproc_process_table,
     _parse_procargs,
     _ps_process_table,
@@ -40,21 +41,21 @@ class TestProcessTable:
 
     def test_falls_back_to_ps_when_libproc_fails(self) -> None:
         with (
-            patch("iterm_agents.processes._libproc_process_table", side_effect=OSError),
-            patch("iterm_agents.processes.subprocess.run") as run,
+            patch("agentsidebar.processes._libproc_process_table", side_effect=OSError),
+            patch("agentsidebar.processes.subprocess.run") as run,
         ):
             run.return_value.returncode = 0
             run.return_value.stdout = "PID PPID COMMAND\n 10 1 zsh\n"
             assert build_process_table({10}) == {10: ProcessInfo(10, 1, "zsh")}
 
     def test_failed_process_scan_is_not_an_empty_snapshot(self) -> None:
-        with patch("iterm_agents.processes.subprocess.run") as run:
+        with patch("agentsidebar.processes.subprocess.run") as run:
             run.return_value.returncode = 1
             with pytest.raises(RuntimeError, match="process"):
                 _ps_process_table()
 
     def test_empty_process_output_is_a_failed_scan(self) -> None:
-        with patch("iterm_agents.processes.subprocess.run") as run:
+        with patch("agentsidebar.processes.subprocess.run") as run:
             run.return_value.returncode = 0
             run.return_value.stdout = "PID PPID COMMAND\n"
             with pytest.raises(RuntimeError, match="no valid rows"):

@@ -1,3 +1,4 @@
+# Changed for agentsidebar (madebyfwd), 2026-12-02: renamed from iterm-agents to agentsidebar.
 """Classify agent processes and infer activity from their descendants.
 
 Derived from it2ag by mkusaka (https://github.com/mkusaka/it2ag), GPL-2.0.
@@ -13,10 +14,10 @@ import re
 import subprocess
 from collections import deque
 
-from iterm_agents.git_info import get_git_info
-from iterm_agents.models import AgentInfo, AgentState, AgentType, GitInfo, ProcessInfo
-from iterm_agents.processes import build_process_table as _build_process_table
-from iterm_agents.screen_signals import (
+from agentsidebar.git_info import get_git_info
+from agentsidebar.models import AgentInfo, AgentState, AgentType, GitInfo, ProcessInfo
+from agentsidebar.processes import build_process_table as _build_process_table
+from agentsidebar.screen_signals import (
     CURSOR_FOOTER_STALE_SECONDS,
     codex_screen_shows_active_turn,
     cursor_activity_signature,

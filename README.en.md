@@ -1,15 +1,15 @@
-# iterm-agents
+<!-- Changed for agentsidebar (madebyfwd), 2026-12-02: renamed from iterm-agents to agentsidebar. -->
+
+# agentsidebar
 
 [简体中文](README.md) | [English](README.en.md)
-
-![iterm-agents: Five agents. One view. Know what's running. Jump to what's finished.](docs/promo-iterm-agents.png)
 
 An iTerm2 toolbelt panel that watches your terminal sessions and shows which
 coding agents are running, including Claude Code, Codex, Cursor Agent, Devin,
 Kimi Code, Qoder CN, and Antigravity CLI. See at a glance which turn is still
 working and which just finished, then click through to that pane.
 
-![The full iTerm2 window with terminal panes and the Agents toolbelt on the right](docs/iterm-window.png)
+![The full iTerm2 window with terminal panes and the Agent Sidebar toolbelt on the right](docs/iterm-window.png)
 
 ## Supported agents
 
@@ -25,7 +25,7 @@ working and which just finished, then click through to that pane.
 
 ## What you get
 
-- **Multiple windows** — an Agents panel in every iTerm2 window.
+- **Multiple windows** — an Agent Sidebar panel in every iTerm2 window.
 - **Live status** — `running` (working), `done` (just finished), or `idle`.
 - **Repo grouping** — worktrees share their main repo's section. Create named, colored groups inside it.
 - **Click to jump** — focus a session's terminal pane.
@@ -46,7 +46,7 @@ only on `127.0.0.1` and sends nothing over the network.
 - Python ≥ 3.10. The quick installer sets up Python and
   **[uv](https://docs.astral.sh/uv/getting-started/installation/)** for you.
 - At least one supported agent CLI, installed and signed in separately.
-  iterm-agents monitors your existing CLIs; it does not install or launch them.
+  agentsidebar monitors your existing CLIs; it does not install or launch them.
 
 ## Quick start
 
@@ -69,17 +69,17 @@ Open iTerm2. If you have not installed it yet, download it from
 Paste this command into an iTerm2 tab:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/faithk7/iterm-agents/main/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/madebyfwd/agentsidebar/main/install.sh | bash
 ```
 
 The [installer](install.sh) sets up uv, Python, dependencies, and automatic
 startup with iTerm2. It installs under
-`~/.local/share/iterm-agents` and requires no Homebrew or `sudo`.
+`~/.local/share/agentsidebar` and requires no Homebrew or `sudo`.
 
 ### Start using it
 
 1. When installation finishes, press `Cmd+Q` to quit iTerm2, then reopen it.
-2. The **Agents** panel should appear on the right. If it is hidden, choose
+2. The **Agent Sidebar** panel should appear on the right. If it is hidden, choose
    **View → Show Toolbelt**.
 3. In a terminal, enter your project and run an installed agent such as
    `claude` or `codex`. Its session status appears in the panel; click to jump
@@ -92,7 +92,7 @@ startup with iTerm2. It installs under
 To start the installed monitor manually:
 
 ```bash
-"$HOME/.local/share/iterm-agents/venv/bin/iterm-agents"
+"$HOME/.local/share/agentsidebar/venv/bin/agentsidebar"
 ```
 
 Rerun the installer command to update, then restart the monitor to load the
@@ -133,16 +133,16 @@ below inside iTerm2.
 2. **Clone, install, and start the monitor:**
 
    ```bash
-   git clone https://github.com/faithk7/iterm-agents.git
-   cd iterm-agents
+   git clone https://github.com/madebyfwd/agentsidebar.git
+   cd agentsidebar
    uv sync
-   uv run iterm-agents
+   uv run agentsidebar
    ```
 
    Keep this command running in its tab or pane. Press `Ctrl+C` there to stop
-   the monitor. To start it again, run `uv run iterm-agents` from the checkout.
+   the monitor. To start it again, run `uv run agentsidebar` from the checkout.
 
-The **Agents** panel opens in each window's toolbelt. If it is hidden, use
+The **Agent Sidebar** panel opens in each window's toolbelt. If it is hidden, use
 **View → Show Toolbelt**.
 
 ## Check that it works
@@ -150,19 +150,19 @@ The **Agents** panel opens in each window's toolbelt. If it is hidden, use
 1. If you started the monitor in a terminal, it should print something like:
 
    ```text
-   iterm-agents: running (http://127.0.0.1:50123/)
-   iterm-agents: Ctrl+C to stop
+   agentsidebar: running (http://127.0.0.1:50123/)
+   agentsidebar: Ctrl+C to stop
    ```
 
    The port is chosen automatically and may differ from this example. With
-   automatic startup there is no terminal to watch: the **Agents** panel
-   appearing is the check, and `pgrep -fl iterm-agents` lists the running
+   automatic startup there is no terminal to watch: the **Agent Sidebar** panel
+   appearing is the check, and `pgrep -fl agentsidebar` lists the running
    monitor.
 
 2. Press `Cmd+T` to open another tab, change into a git repository, and launch
    a supported CLI you already use, such as `claude` or `codex`.
 
-3. Find that session in **Agents**. You should see its agent badge and, with
+3. Find that session in **Agent Sidebar**. You should see its agent badge and, with
    Shell Integration active, its repo/branch information.
 
 4. Submit a prompt and watch the status change to **running**, then **done**
@@ -172,23 +172,23 @@ The **Agents** panel opens in each window's toolbelt. If it is hidden, use
 ## Automatic startup
 
 The macOS installer sets up AutoLaunch by default. The commands below are for
-manual installations; installer users can replace `uv run iterm-agents` with
-`"$HOME/.local/share/iterm-agents/venv/bin/iterm-agents"`.
+manual installations; installer users can replace `uv run agentsidebar` with
+`"$HOME/.local/share/agentsidebar/venv/bin/agentsidebar"`.
 
 After checking that manual startup works, press `Ctrl+C` in the monitor's
 terminal, then install the AutoLaunch wrapper from the checkout:
 
 ```bash
-uv run iterm-agents --install-autolaunch
+uv run agentsidebar --install-autolaunch
 ```
 
 Then quit and reopen iTerm2. You can now use the panel without keeping a
 dedicated monitor tab open.
 
 The wrapper is written to
-`~/Library/Application Support/iTerm2/Scripts/AutoLaunch/iterm-agents.py`,
+`~/Library/Application Support/iTerm2/Scripts/AutoLaunch/agentsidebar.py`,
 separate from it2ag's autolaunch script. Only one monitor instance runs at a
-time; starting another prints `iterm-agents: already running` and exits.
+time; starting another prints `agentsidebar: already running` and exits.
 
 Manual uv installations record the checkout's absolute path; keep the checkout
 and `.venv` in place. The installer records the installed executable's absolute
@@ -196,7 +196,7 @@ path; keep its installation folder in place. If you move a manual checkout,
 recreate its virtual environment at the new location and reinstall the wrapper with:
 
 ```bash
-uv run iterm-agents --install-autolaunch --force
+uv run agentsidebar --install-autolaunch --force
 ```
 
 Use `--force` only when you intend to replace the existing wrapper. The same
@@ -207,7 +207,7 @@ command updates an older wrapper to use the current installation.
 Remove this project's wrapper:
 
 ```bash
-rm "$HOME/Library/Application Support/iTerm2/Scripts/AutoLaunch/iterm-agents.py"
+rm "$HOME/Library/Application Support/iTerm2/Scripts/AutoLaunch/agentsidebar.py"
 ```
 
 Removing it prevents future automatic launches; it does not stop an already
@@ -221,8 +221,8 @@ Remove the AutoLaunch wrapper as shown above, stop the monitor, then delete the
 installation:
 
 ```bash
-pkill -f 'bin/iterm-agents'
-rm -rf "$HOME/.local/share/iterm-agents"
+pkill -f 'bin/agentsidebar'
+rm -rf "$HOME/.local/share/agentsidebar"
 ```
 
 Use your own folder if you installed with `--install-dir`; for a manual setup,
@@ -259,15 +259,15 @@ focused group header. `Escape` closes a menu or returns to search.
 
 ## Troubleshooting
 
-If the Agents sidebar is blank or frozen while the monitor is running, rebuild
+If the Agent Sidebar panel is blank or frozen while the monitor is running, rebuild
 its panels without restarting your terminal sessions:
 
 ```bash
-uv run iterm-agents --reload-panel
+uv run agentsidebar --reload-panel
 ```
 
 For installer users, use
-`"$HOME/.local/share/iterm-agents/venv/bin/iterm-agents" --reload-panel`.
+`"$HOME/.local/share/agentsidebar/venv/bin/agentsidebar" --reload-panel`.
 This resets panel searches and collapse state, while keeping the monitor's
 groups, labels, and completion marks. The monitor must have started with this version
 for the recovery command to discover its address.
@@ -294,12 +294,12 @@ responsiveness without terminal text.
 To inspect the available commands or report your version:
 
 ```bash
-uv run iterm-agents --help
-uv run iterm-agents --version
+uv run agentsidebar --help
+uv run agentsidebar --version
 ```
 
 The local server selects an available port by default. If you need a fixed
-port, use `uv run iterm-agents --port 50123`; choose an unused port.
+port, use `uv run agentsidebar --port 50123`; choose an unused port.
 
 ## How detection works
 
@@ -315,8 +315,8 @@ keep the previous state rather than marking a turn done.
 
 Screen hints currently match English text only and may change between CLI
 versions. Remote agents over SSH and desktop apps are not supported. See
-[process detection](src/iterm_agents/detector.py) and
-[screen signals](src/iterm_agents/screen_signals.py) for implementation details.
+[process detection](src/agentsidebar/detector.py) and
+[screen signals](src/agentsidebar/screen_signals.py) for implementation details.
 
 ## Development
 
@@ -334,8 +334,11 @@ the observation-to-display flow, and cache/focus state rules.
 
 ## Acknowledgements
 
+agentsidebar is a fork of
+[iterm-agents](https://github.com/faithk7/iterm-agents), changed by madebyfwd
+(renamed so it can run beside the original). iterm-agents in turn builds on
 [it2ag](https://github.com/mkusaka/it2ag) by
-[@mkusaka](https://github.com/mkusaka) — the project this is derived from.
+[@mkusaka](https://github.com/mkusaka) — the project iterm-agents is derived from.
 Its process scan, toolbelt panel, session list, git and worktree grouping,
 click-to-focus, and the Claude Code and Codex activity signals are reused
 here; the Cursor Agent, Devin, Kimi Code, and Qoder CN detection is new. See

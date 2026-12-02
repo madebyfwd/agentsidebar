@@ -1,3 +1,4 @@
+# Changed for agentsidebar (madebyfwd), 2026-12-02: renamed from iterm-agents to agentsidebar.
 """HTML UI template for the Toolbelt WebView."""
 
 from __future__ import annotations
@@ -340,7 +341,7 @@ AGENT_MONITOR_HTML = """<!DOCTYPE html>
 </head>
 <body>
   <div class="header">
-    <span class="title">Agents</span>
+    <span class="title">Agent Sidebar</span>
     <span>
       <button class="refresh-btn" id="collapse-groups" title="Collapse all custom groups"
               aria-label="Collapse all custom groups" onclick="collapseAllGroups()">&#8648;</button>
@@ -378,7 +379,7 @@ AGENT_MONITOR_HTML = """<!DOCTYPE html>
     let focusedIndex = -1;
     // The browsing-context name survives reloads and belongs to this WebView.
     // localStorage/cookies would share ownership between different panels.
-    const panelWindowPrefix = 'iterm-agents:window:';
+    const panelWindowPrefix = 'agentsidebar:window:';
     let panelWindowId = typeof window.name === 'string' &&
       window.name.startsWith(panelWindowPrefix)
       ? window.name.slice(panelWindowPrefix.length) : '';

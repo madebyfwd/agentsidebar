@@ -1,4 +1,5 @@
-"""Entry point for iterm-agents."""
+# Changed for agentsidebar (madebyfwd), 2026-12-02: renamed from iterm-agents to agentsidebar.
+"""Entry point for agentsidebar."""
 
 from __future__ import annotations
 
@@ -13,10 +14,10 @@ from pathlib import Path
 import iterm2
 import iterm2.connection
 
-from iterm_agents import __version__
-from iterm_agents.autolaunch import install_autolaunch
-from iterm_agents.recovery import reload_panel, write_runtime
-from iterm_agents.server import DEFAULT_PORT, AgentMonitorServer
+from agentsidebar import __version__
+from agentsidebar.autolaunch import install_autolaunch
+from agentsidebar.recovery import reload_panel, write_runtime
+from agentsidebar.server import DEFAULT_PORT, AgentMonitorServer
 
 
 def _acquire_single_instance(lock_path: Path) -> bool:
@@ -35,14 +36,14 @@ async def _run(connection: iterm2.connection.Connection, port: int) -> None:
     server = AgentMonitorServer(connection, port=port)
     await server.start()
     write_runtime(server.url)
-    print(f"iterm-agents: running ({server.url})")
-    print("iterm-agents: Ctrl+C to stop")
+    print(f"agentsidebar: running ({server.url})")
+    print("agentsidebar: Ctrl+C to stop")
 
 
 def main(argv: Sequence[str] | None = None) -> None:
     """CLI entry: parse flags, hold a single-instance lock, run the monitor."""
     parser = argparse.ArgumentParser(
-        prog="iterm-agents",
+        prog="agentsidebar",
         description=(
             "iTerm2 agent monitor for Claude Code, Codex, Cursor Agent, Devin, "
             "Kimi Code, Qoder CN, and Antigravity CLI (agy)"
@@ -67,7 +68,7 @@ def main(argv: Sequence[str] | None = None) -> None:
     parser.add_argument(
         "--reload-panel",
         action="store_true",
-        help="Rebuild blank or stuck Agents panels without restarting the monitor",
+        help="Rebuild blank or stuck Agent Sidebar panels without restarting the monitor",
     )
     parser.add_argument(
         "--force",
@@ -89,18 +90,18 @@ def main(argv: Sequence[str] | None = None) -> None:
     if args.install_autolaunch:
         result = install_autolaunch(force=args.force)
         action = "installed" if result.changed else "already installed"
-        print(f"iterm-agents: AutoLaunch wrapper {action} at {result.path} (mode: {result.mode})")
+        print(f"agentsidebar: AutoLaunch wrapper {action} at {result.path} (mode: {result.mode})")
         return
 
-    lock_path = Path(tempfile.gettempdir()) / "iterm-agents.lock"
+    lock_path = Path(tempfile.gettempdir()) / "agentsidebar.lock"
     if not _acquire_single_instance(lock_path):
-        print("iterm-agents: already running")
+        print("agentsidebar: already running")
         return
 
     try:
         iterm2.run_forever(lambda conn: _run(conn, args.port))  # type: ignore[attr-defined]
     except KeyboardInterrupt:
-        print("\niterm-agents: stopped")
+        print("\nagentsidebar: stopped")
         sys.exit(0)
 
 

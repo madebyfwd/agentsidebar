@@ -1,3 +1,4 @@
+# Changed for agentsidebar (madebyfwd), 2026-12-02: renamed from iterm-agents to agentsidebar.
 """Shared agent, process, Git, and session payload types.
 
 This module has no OS or iTerm2 dependencies so signal parsers and display

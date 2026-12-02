@@ -1,3 +1,4 @@
+# Changed for agentsidebar (madebyfwd), 2026-12-02: renamed from iterm-agents to agentsidebar.
 """Process-table snapshots from macOS libproc, with a ps fallback.
 
 These blocking readers run in the server's worker thread. Every snapshot
@@ -13,7 +14,7 @@ import functools
 import subprocess
 import sys
 
-from iterm_agents.models import ProcessInfo
+from agentsidebar.models import ProcessInfo
 
 
 def build_process_table(session_pids: set[int] | None = None) -> dict[int, ProcessInfo]:
@@ -173,7 +174,7 @@ def _ps_process_table() -> dict[int, ProcessInfo]:
         timeout=5,
     )
     if result.returncode != 0:
-        raise RuntimeError("iterm-agents: process scan failed")
+        raise RuntimeError("agentsidebar: process scan failed")
 
     table: dict[int, ProcessInfo] = {}
     for line in result.stdout.splitlines():
@@ -187,5 +188,5 @@ def _ps_process_table() -> dict[int, ProcessInfo]:
             continue
         table[pid] = ProcessInfo(pid=pid, ppid=ppid, command=parts[2].strip())
     if not table:
-        raise RuntimeError("iterm-agents: process scan returned no valid rows")
+        raise RuntimeError("agentsidebar: process scan returned no valid rows")
     return table

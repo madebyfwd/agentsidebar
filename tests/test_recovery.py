@@ -1,3 +1,4 @@
+# Changed for agentsidebar (madebyfwd), 2026-12-02: renamed from iterm-agents to agentsidebar.
 """Failure recovery must stay outside the renderer and avoid reload loops."""
 
 import asyncio
@@ -9,8 +10,8 @@ import pytest
 from aiohttp import ClientSession, web
 from aiohttp.test_utils import TestServer
 
-from iterm_agents import recovery
-from iterm_agents.server import AgentMonitorServer
+from agentsidebar import recovery
+from agentsidebar.server import AgentMonitorServer
 
 
 async def test_reload_discovers_live_monitor_and_rebuilds_without_restart(tmp_path, monkeypatch):
@@ -37,7 +38,7 @@ async def test_reload_rejects_stale_or_nonlocal_discovery(tmp_path, monkeypatch)
     monkeypatch.setattr(recovery, "register_panel", register)
     for url in ("https://example.com/", "http://127.0.0.1:0/", "invalid"):
         runtime.write_text(json.dumps({"url": url}))
-        with pytest.raises(RuntimeError, match="Start iterm-agents first"):
+        with pytest.raises(RuntimeError, match="Start agentsidebar first"):
             await recovery.reload_panel("connection")
     register.assert_not_awaited()
 
@@ -57,11 +58,11 @@ async def test_watchdog_rebuilds_confirmed_stalled_owner_with_cooldown(monkeypat
     client = stalled_panel(server)
     server._current_window_id = AsyncMock(return_value="w1")
     monkeypatch.setattr(
-        "iterm_agents.server.iterm2.mainmenu.MainMenu.async_get_menu_item_state",
+        "agentsidebar.server.iterm2.mainmenu.MainMenu.async_get_menu_item_state",
         AsyncMock(return_value=SimpleNamespace(enabled=True, checked=True)),
     )
     register = AsyncMock()
-    monkeypatch.setattr("iterm_agents.server.register_panel", register)
+    monkeypatch.setattr("agentsidebar.server.register_panel", register)
     await server._check_panel_health(1000.0, 985.0)
     register.assert_not_awaited()
     await server._check_panel_health(1015.0, 1000.0)
@@ -80,7 +81,7 @@ async def test_watchdog_leaves_normal_suspension_and_active_work_alone(monkeypat
     client = stalled_panel(server, visible=reason != "hidden", busy=reason == "busy")
     server._current_window_id = AsyncMock(return_value="w2" if reason == "background" else "w1")
     monkeypatch.setattr(
-        "iterm_agents.server.iterm2.mainmenu.MainMenu.async_get_menu_item_state",
+        "agentsidebar.server.iterm2.mainmenu.MainMenu.async_get_menu_item_state",
         AsyncMock(return_value=SimpleNamespace(enabled=True, checked=reason != "toolbelt-hidden")),
     )
     if reason == "healthy":
@@ -88,7 +89,7 @@ async def test_watchdog_leaves_normal_suspension_and_active_work_alone(monkeypat
     if reason == "unbound":
         server._sse_window_ids[client] = ""
     register = AsyncMock()
-    monkeypatch.setattr("iterm_agents.server.register_panel", register)
+    monkeypatch.setattr("agentsidebar.server.register_panel", register)
     await server._check_panel_health(1000.0, 800.0 if reason == "sleep" else 985.0)
     register.assert_not_awaited()
     if reason == "sleep":
@@ -129,7 +130,7 @@ async def test_timed_out_git_read_is_shared_instead_of_spawning_more_threads(mon
         await blocked.wait()
         return SimpleNamespace(repo="repo")
 
-    monkeypatch.setattr("iterm_agents.server.asyncio.to_thread", fake_thread)
+    monkeypatch.setattr("agentsidebar.server.asyncio.to_thread", fake_thread)
     for _ in range(3):
         with pytest.raises(asyncio.TimeoutError):
             await asyncio.wait_for(server._git_for("/blocked"), 0.01)

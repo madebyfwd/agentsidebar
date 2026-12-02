@@ -1,3 +1,4 @@
+# Changed for agentsidebar (madebyfwd), 2026-12-02: renamed from iterm-agents to agentsidebar.
 """Pure screen-text signals for live agent turns.
 
 Hints must belong to the live composer, because transcripts can quote the
@@ -9,7 +10,7 @@ from __future__ import annotations
 
 import re
 
-from iterm_agents.models import AgentType
+from agentsidebar.models import AgentType
 
 # A frozen "Running N tokens" footer is a finished turn whose status line
 # never cleared. Real generation changes this signature every few seconds.

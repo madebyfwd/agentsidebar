@@ -1,3 +1,4 @@
+# Changed for agentsidebar (madebyfwd), 2026-12-02: renamed from iterm-agents to agentsidebar.
 """Exercise the embedded panel script without adding a browser dependency."""
 
 import json
@@ -6,7 +7,7 @@ import subprocess
 
 import pytest
 
-from iterm_agents.ui import AGENT_MONITOR_HTML
+from agentsidebar.ui import AGENT_MONITOR_HTML
 
 
 def test_panels_bind_independently_before_cross_window_activation() -> None:
@@ -167,14 +168,14 @@ async function settle() {for (let i = 0; i < 40; i++) await Promise.resolve();}
     assert.ok(vm.runInContext("document.getElementById('sessions').innerHTML", reloaded.context)
       .includes('idle current'), 'restored binding renders the marker without interaction');
   }
-  const stale = makePanel('iterm-agents:window:closed-window');
+  const stale = makePanel('agentsidebar:window:closed-window');
   await settle();
   assert.equal(vm.runInContext('panelWindowId', stale.context), '',
     'a closed owner is discarded instead of binding to the current window');
   assert.equal(vm.runInContext('window.name', stale.context), '');
   assert.equal(vm.runInContext("document.getElementById('focus-hint').hidden", stale.context),
     false);
-  const newWindow = makePanel('iterm-agents:window:w2');
+  const newWindow = makePanel('agentsidebar:window:w2');
   await settle();
   newWindow.context.fetch = () => Promise.resolve({
     headers: {get: () => 'present'},
@@ -240,7 +241,7 @@ async function settle() {for (let i = 0; i < 40; i++) await Promise.resolve();}
   await settle();
   assert.equal(vm.runInContext('panelWindowId', d.context), 'w1',
     'a wrong binding corrects itself the next time its window is key');
-  assert.equal(vm.runInContext('window.name', d.context), 'iterm-agents:window:w1');
+  assert.equal(vm.runInContext('window.name', d.context), 'agentsidebar:window:w1');
   const beforeIdleReads = d.probeReads();
   const beforeIdleRequests = d.requests.length;
   for (let i = 0; i < 100; i++) d.tick();
@@ -253,7 +254,7 @@ async function settle() {for (let i = 0; i < 40; i++) await Promise.resolve();}
   noRule.probe();
   assert.ok(!noRule.requests.includes('/api/panel-window'),
     'without the :window-inactive rule every panel reads as key, so never auto-bind');
-  const restored = makePanel('iterm-agents:window:w1');
+  const restored = makePanel('agentsidebar:window:w1');
   await settle();
   const oldSocket = restored.sources.at(-1);
   oldSocket.onerror(); oldSocket.onclose();
@@ -266,7 +267,7 @@ async function settle() {for (let i = 0; i < 40; i++) await Promise.resolve();}
   restored.sources.at(-1).emit('focus-changed', {window_id: 'w1', focused: []});
   assert.deepEqual(Array.from(vm.runInContext('allSessions.map(s => s.focused)', restored.context)),
     [false, false], 'the reconnected socket delivers focus updates');
-  const hidden = makePanel('iterm-agents:window:w1');
+  const hidden = makePanel('agentsidebar:window:w1');
   await settle();
   const polls = () => hidden.requests.filter(url => url.startsWith('/api/sessions')).length;
   const before = polls();
@@ -285,7 +286,7 @@ async function settle() {for (let i = 0; i < 40; i++) await Promise.resolve();}
   await settle();
   assert.equal(polls(), before + 2, 'a visible panel polls every second');
 
-  const stalled = makePanel('iterm-agents:window:w1');
+  const stalled = makePanel('agentsidebar:window:w1');
   await settle();
   const previousHtml = vm.runInContext("document.getElementById('sessions').innerHTML", stalled.context);
   stalled.context.fetch = (_url, options) => new Promise((resolve, reject) => {
@@ -439,7 +440,7 @@ for (const [name, displayed] of [
   ['Recent Git Commits — /Users/qukai/My Project', 'recent Git Commits'],
   ['Review — pending', 'review — pending'],
   ['Merge latest main | iTerm', 'merge latest main'],
-  ['Remove file path from content | iterm-agents', 'remove file path from content'],
+  ['Remove file path from content | agentsidebar', 'remove file path from content'],
   ['Summary | repo — ~/Project', 'summary'],
   ['Summary — ~/Project | repo', 'summary'],
   ['already lowercase', 'already lowercase'],

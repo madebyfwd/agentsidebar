@@ -1,3 +1,4 @@
+# Changed for agentsidebar (madebyfwd), 2026-12-02: renamed from iterm-agents to agentsidebar.
 """Run the panel in native WebKit to catch browser connection-pool stalls."""
 
 from __future__ import annotations
@@ -18,8 +19,8 @@ import iterm2.rpc
 import pytest
 from aiohttp import web
 
-from iterm_agents.server import AgentMonitorServer
-from iterm_agents.ui import AGENT_MONITOR_HTML
+from agentsidebar.server import AgentMonitorServer
+from agentsidebar.ui import AGENT_MONITOR_HTML
 
 
 @pytest.fixture(scope="module")
@@ -99,7 +100,7 @@ async def test_repo_groups_in_narrow_webkit_panel(
     native_close = AsyncMock(side_effect=close)
     monkeypatch.setattr(iterm2.rpc, "async_close", native_close)
     html = AGENT_MONITOR_HTML.replace(
-        "<script>", """<script>window.name = 'iterm-agents:window:w1';
+        "<script>", """<script>window.name = 'agentsidebar:window:w1';
 window.addEventListener('error', e => window.webkit.messageHandlers.result
   .postMessage('DONE ' + e.message));
 """, 1
@@ -388,7 +389,7 @@ async def test_six_panel_streams_do_not_queue_a_card_click(webkit_probe: Path) -
     server._scan_sessions = AsyncMock(return_value=rows)
     server._activate_session = AsyncMock()
     html = AGENT_MONITOR_HTML.replace(
-        "<script>", "<script>window.name = 'iterm-agents:window:w1';", 1
+        "<script>", "<script>window.name = 'agentsidebar:window:w1';", 1
     ).replace("</body>", r'''
 <script>
 const streams = [eventsSource];

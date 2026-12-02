@@ -1,3 +1,4 @@
+# Changed for agentsidebar (madebyfwd), 2026-12-02: renamed from iterm-agents to agentsidebar.
 """Panel recovery independent of the sidebar's JavaScript and renderer."""
 
 from __future__ import annotations
@@ -14,12 +15,12 @@ import iterm2.connection
 import iterm2.tool
 from aiohttp import ClientSession, ClientTimeout
 
-from iterm_agents.ui import AGENT_MONITOR_HTML
+from agentsidebar.ui import AGENT_MONITOR_HTML
 
 
 def runtime_path() -> Path:
     """Per-user discovery file; the HTTP port can change after a restart."""
-    return Path.home() / ".cache/iterm-agents/runtime.json"
+    return Path.home() / ".cache/agentsidebar/runtime.json"
 
 
 def write_runtime(url: str) -> None:
@@ -43,8 +44,8 @@ async def register_panel(
     await asyncio.wait_for(
         iterm2.tool.async_register_web_view_tool(
             connection,
-            display_name="Agents",
-            identifier="dev.iterm-agents.monitor",
+            display_name="Agent Sidebar",
+            identifier="dev.agentsidebar.monitor",
             reveal_if_already_registered=True,
             url=panel_url,
         ),
@@ -73,9 +74,9 @@ async def reload_panel(connection: iterm2.connection.Connection) -> None:
             client.get(url + "api/diagnostics") as response,
         ):
             response.raise_for_status()
-            if (await response.json()).get("service") != "iterm-agents":
+            if (await response.json()).get("service") != "agentsidebar":
                 raise ValueError("Monitor address is no longer active")
     except Exception as error:
-        raise RuntimeError("Monitor unavailable. Start iterm-agents first.") from error
+        raise RuntimeError("Monitor unavailable. Start agentsidebar first.") from error
     await register_panel(connection, url, rebuild=True)
-    print("iterm-agents: Agents panels rebuilt")
+    print("agentsidebar: Agent Sidebar panels rebuilt")

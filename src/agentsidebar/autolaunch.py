@@ -1,3 +1,4 @@
+# Changed for agentsidebar (madebyfwd), 2026-12-02: renamed from iterm-agents to agentsidebar.
 """Helpers for installing an iTerm2 AutoLaunch wrapper script."""
 
 from __future__ import annotations
@@ -8,7 +9,7 @@ from pathlib import Path
 from typing import Literal
 
 AUTO_LAUNCH_DIR = Path.home() / "Library/Application Support/iTerm2/Scripts/AutoLaunch"
-AUTO_LAUNCH_SCRIPT_NAME = "iterm-agents.py"
+AUTO_LAUNCH_SCRIPT_NAME = "agentsidebar.py"
 
 LaunchMode = Literal["auto", "binary", "project"]
 
@@ -27,19 +28,19 @@ def _resolve_binary() -> str:
     if INSTALLED_BINARY.is_file():
         return str(INSTALLED_BINARY)
 
-    binary = shutil.which("iterm-agents")
+    binary = shutil.which("agentsidebar")
     if binary is not None:
         return binary
 
     for candidate in (
-        "/opt/homebrew/bin/iterm-agents",
-        "/usr/local/bin/iterm-agents",
-        os.path.expanduser("~/.local/bin/iterm-agents"),
+        "/opt/homebrew/bin/agentsidebar",
+        "/usr/local/bin/agentsidebar",
+        os.path.expanduser("~/.local/bin/agentsidebar"),
     ):
         if pathlib.Path(candidate).exists():
             return candidate
 
-    raise SystemExit("iterm-agents not found. Install it or add it to PATH.")
+    raise SystemExit("agentsidebar not found. Install it or add it to PATH.")
 
 
 subprocess.Popen([_resolve_binary()])
@@ -53,7 +54,7 @@ import shutil
 import subprocess
 
 PROJECT_ROOT = pathlib.Path({project_root!r})
-PROJECT_BINARY = PROJECT_ROOT / ".venv/bin/iterm-agents"
+PROJECT_BINARY = PROJECT_ROOT / ".venv/bin/agentsidebar"
 PROJECT_PYTHON = PROJECT_ROOT / ".venv/bin/python"
 
 
@@ -61,14 +62,14 @@ def _command() -> list[str]:
     if PROJECT_BINARY.exists():
         return [str(PROJECT_BINARY)]
     if PROJECT_PYTHON.exists():
-        return [str(PROJECT_PYTHON), "-m", "iterm_agents"]
+        return [str(PROJECT_PYTHON), "-m", "agentsidebar"]
 
     uv = shutil.which("uv")
     if uv is not None:
-        return [uv, "--project", str(PROJECT_ROOT), "run", "iterm-agents"]
+        return [uv, "--project", str(PROJECT_ROOT), "run", "agentsidebar"]
 
     raise SystemExit(
-        "iterm-agents project environment not found. Run `uv sync` in the project or install uv."
+        "agentsidebar project environment not found. Run `uv sync` in the project or install uv."
     )
 
 
@@ -117,7 +118,7 @@ def build_autolaunch_script(
 
 def _build_binary_autolaunch_script() -> str:
     """Remember the installing environment, including venvs outside PATH."""
-    binary_path = Path(sysconfig.get_path("scripts")) / "iterm-agents"
+    binary_path = Path(sysconfig.get_path("scripts")) / "agentsidebar"
     return BINARY_AUTO_LAUNCH_TEMPLATE.format(binary_path=str(binary_path))
 
 
@@ -144,7 +145,7 @@ def install_autolaunch(
             return AutoLaunchInstallResult(path=path, changed=False, mode=mode)
         if not force:
             raise FileExistsError(
-                f"{path} already exists and differs from the iterm-agents-managed wrapper. "
+                f"{path} already exists and differs from the agentsidebar-managed wrapper. "
                 "Re-run with --force to overwrite it."
             )
 
@@ -159,7 +160,7 @@ def _detect_project_root() -> Path | None:
     src_dir = module_path.parent.parent
     project_root = src_dir.parent
 
-    expected_main = project_root / "src/iterm_agents/__main__.py"
+    expected_main = project_root / "src/agentsidebar/__main__.py"
     pyproject = project_root / "pyproject.toml"
     if src_dir.name != "src" or not expected_main.exists() or not pyproject.exists():
         return None

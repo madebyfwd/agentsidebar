@@ -1,11 +1,12 @@
+# Changed for agentsidebar (madebyfwd), 2026-12-02: renamed from iterm-agents to agentsidebar.
 """Tests for composer-anchored activity signals."""
 
 from __future__ import annotations
 
 import pytest
 
-from iterm_agents.models import AgentType
-from iterm_agents.screen_signals import (
+from agentsidebar.models import AgentType
+from agentsidebar.screen_signals import (
     cursor_activity_signature,
     cursor_turn_is_live,
     screen_shows_active_turn,
@@ -116,7 +117,7 @@ class TestScreenShowsActiveTurn:
     def test_signature_tracks_the_spinner_and_a_tool_timer(self) -> None:
         first = "\n".join(
             [
-                "    import asyncio 2.6s in code/iterm-agents",
+                "    import asyncio 2.6s in code/agentsidebar",
                 "  ⠰⠳ Running  2.79k tokens",
                 "  ▄▄▄▄▄▄▄▄",
                 "  → Add a follow-up                                       ctrl+c to stop",

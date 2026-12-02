@@ -1,3 +1,4 @@
+# Changed for agentsidebar (madebyfwd), 2026-12-02: renamed from iterm-agents to agentsidebar.
 """Tests for Git metadata and worktree grouping."""
 
 from __future__ import annotations
@@ -6,8 +7,8 @@ from pathlib import Path
 
 from git import Repo
 
-from iterm_agents.git_info import get_git_info
-from iterm_agents.models import GitInfo
+from agentsidebar.git_info import get_git_info
+from agentsidebar.models import GitInfo
 
 
 class TestGetGitInfo:

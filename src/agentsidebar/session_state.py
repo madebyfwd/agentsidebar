@@ -1,10 +1,11 @@
+# Changed for agentsidebar (madebyfwd), 2026-12-02: renamed from iterm-agents to agentsidebar.
 """Session-level UI state tracking for agent activity."""
 
 from __future__ import annotations
 
 import time
 
-from iterm_agents.models import SessionRow
+from agentsidebar.models import SessionRow
 
 AWAITING_USER_STATE = "awaiting_user"
 CODEX_IDLE_CONFIRM_SECONDS = 3.0

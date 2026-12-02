@@ -1,3 +1,4 @@
+# Changed for agentsidebar (madebyfwd), 2026-12-02: renamed from iterm-agents to agentsidebar.
 """Web server and iTerm2 integration for the agent monitor."""
 
 from __future__ import annotations
@@ -25,17 +26,17 @@ import iterm2.session
 import iterm2.tool
 from aiohttp import web
 
-from iterm_agents.detector import detect_agents
-from iterm_agents.git_info import get_git_info
-from iterm_agents.models import AgentInfo, AgentState, AgentType, GitInfo, SessionGroup, SessionRow
-from iterm_agents.recovery import register_panel
-from iterm_agents.screen_signals import (
+from agentsidebar.detector import detect_agents
+from agentsidebar.git_info import get_git_info
+from agentsidebar.models import AgentInfo, AgentState, AgentType, GitInfo, SessionGroup, SessionRow
+from agentsidebar.recovery import register_panel
+from agentsidebar.screen_signals import (
     cursor_activity_signature,
     cursor_turn_is_live,
     screen_shows_active_turn,
 )
-from iterm_agents.session_state import SessionStateTracker
-from iterm_agents.ui import AGENT_MONITOR_HTML
+from agentsidebar.session_state import SessionStateTracker
+from agentsidebar.ui import AGENT_MONITOR_HTML
 
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 0
@@ -52,9 +53,9 @@ def _resolve_bound_port(addresses: list[object]) -> int:
         if isinstance(address, tuple) and len(address) >= 2 and isinstance(address[1], int)
     }
     if not ports:
-        raise RuntimeError("iterm_agents: failed to determine bound port")
+        raise RuntimeError("agentsidebar: failed to determine bound port")
     if len(ports) != 1:
-        raise RuntimeError(f"iterm_agents: multiple bound ports detected: {sorted(ports)}")
+        raise RuntimeError(f"agentsidebar: multiple bound ports detected: {sorted(ports)}")
     return ports.pop()
 
 
@@ -155,7 +156,7 @@ class AgentMonitorServer:
         return f"http://{self.host}:{self.port}/"
 
     async def start(self) -> None:
-        """Start HTTP, register the Agents tool, and open every toolbelt."""
+        """Start HTTP, register the Agent Sidebar tool, and open every toolbelt."""
         app = web.Application()
         app.router.add_get("/", self._handle_index)
         app.router.add_get("/api/sessions", self._handle_sessions)
@@ -232,7 +233,7 @@ class AgentMonitorServer:
                 self._monitor_states[name] = "stopped"
                 raise
             except Exception as error:
-                print(f"iterm-agents: {name} monitor restarting ({type(error).__name__})")
+                print(f"agentsidebar: {name} monitor restarting ({type(error).__name__})")
             self._monitor_states[name] = "retrying"
             if time.monotonic() - started > 60:
                 delay = self._MONITOR_RETRY_DELAY
@@ -244,7 +245,7 @@ class AgentMonitorServer:
 
         The Show Toolbelt item is disabled while iTerm2 is in the background.
         Selecting it then raises MenuItemException and used to take the whole
-        monitor down. A failed open leaves the registered Agents panel in place.
+        monitor down. A failed open leaves the registered Agent Sidebar panel in place.
         """
         if _SHOW_TOOLBELT_ID is None:
             return
@@ -364,7 +365,7 @@ class AgentMonitorServer:
                         if window_id:
                             await self._broadcast_sse("focus-search", window_id=window_id)
         except Exception as e:
-            print(f"iterm-agents: keystroke monitor error: {e}")
+            print(f"agentsidebar: keystroke monitor error: {e}")
 
     async def _monitor_focus_changes(self) -> None:
         """Push focus-marker updates; RPC-heavy paths run detached so neither
@@ -392,7 +393,7 @@ class AgentMonitorServer:
                         if self._window_ids is None or window_id not in self._window_ids:
                             self._queue_focus_refresh()
         except Exception as e:
-            print(f"iterm-agents: focus monitor error: {e}")
+            print(f"agentsidebar: focus monitor error: {e}")
 
     def _queue_focus_refresh(self) -> None:
         """One snapshot worker, with one trailing refresh for newer events."""
@@ -410,7 +411,7 @@ class AgentMonitorServer:
         except Exception as error:
             # A disconnected API or closing window must not stop the focus
             # monitor; another event can retry once iTerm becomes available.
-            print(f"iterm-agents: focus refresh error: {error}")
+            print(f"agentsidebar: focus refresh error: {error}")
         finally:
             self._focus_refresh_task = None
 
@@ -423,7 +424,7 @@ class AgentMonitorServer:
     def _detached_done(self, task: asyncio.Task[None]) -> None:
         self._detached_tasks.discard(task)
         if not task.cancelled() and (error := task.exception()) is not None:
-            print(f"iterm-agents: background task failed ({type(error).__name__})")
+            print(f"agentsidebar: background task failed ({type(error).__name__})")
 
     def _patch_focused_session(self, session_id: str, *, select_tab: bool = False) -> bool:
         """Move the marker to a newly active session without any RPC.
@@ -679,7 +680,7 @@ class AgentMonitorServer:
         self._last_panel_recovery = now
         await register_panel(self.connection, self.url, rebuild=True)
         self._panel_recoveries += 1
-        print("iterm-agents: rebuilt unresponsive Agents panels")
+        print("agentsidebar: rebuilt unresponsive Agent Sidebar panels")
 
     async def _handle_sse(self, request: web.Request) -> web.StreamResponse:
         """SSE endpoint for pushing events to the WebView."""
@@ -723,7 +724,7 @@ class AgentMonitorServer:
         window_id = await self._current_window_id()
         if not window_id:
             raise web.HTTPServiceUnavailable(text="No current terminal window")
-        print(f"iterm-agents: panel focus binding resolved to {window_id}", flush=True)
+        print(f"agentsidebar: panel focus binding resolved to {window_id}", flush=True)
         return web.json_response({"window_id": window_id})
 
     async def _handle_index(self, request: web.Request) -> web.Response:
@@ -738,7 +739,7 @@ class AgentMonitorServer:
         now = time.monotonic()
         return web.json_response(
             {
-                "service": "iterm-agents",
+                "service": "agentsidebar",
                 "event_streams": len(self._sse_clients) - sockets,
                 "websocket_panels": sockets,
                 "scan_age_seconds": now - self._scan_cache[0] if self._scan_cache[0] else None,
@@ -786,7 +787,7 @@ class AgentMonitorServer:
                 except Exception as error:
                     failure = type(error).__name__
                     if self._scan_error != failure:
-                        print(f"iterm-agents: session scan unavailable ({failure})")
+                        print(f"agentsidebar: session scan unavailable ({failure})")
                     self._scan_error = failure
                     self._session_state.invalidate_observations()
                     if timestamp == 0.0:
@@ -869,7 +870,7 @@ class AgentMonitorServer:
         focus_epoch = self._focus_epoch
         iterm2_app = await iterm2.app.async_get_app(self.connection)
         if iterm2_app is None:
-            raise RuntimeError("iterm-agents: session scan unavailable")
+            raise RuntimeError("agentsidebar: session scan unavailable")
         self._index_layout(iterm2_app, preserve_focus=focus_epoch != self._focus_epoch)
 
         # A window opened after startup hides its toolbelt; open it once.
@@ -1189,7 +1190,7 @@ class AgentMonitorServer:
         group = self._groups.get(group_id) if group_id else None
         if action == "close":
             if request.headers.get("Origin") != self.url.rstrip("/"):
-                raise web.HTTPForbidden(text="Close requests must come from the Agents panel")
+                raise web.HTTPForbidden(text="Close requests must come from Agent Sidebar")
             return await self._close_group(group_id, data.get("sessions"))
 
         if action in ("create", "move"):

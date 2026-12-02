@@ -1,3 +1,4 @@
+# Changed for agentsidebar (madebyfwd), 2026-12-02: renamed from iterm-agents to agentsidebar.
 from __future__ import annotations
 
 import asyncio
@@ -6,17 +7,17 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 
-from iterm_agents import __version__
-from iterm_agents.__main__ import _acquire_single_instance, main
-from iterm_agents.autolaunch import AutoLaunchInstallResult
-from iterm_agents.server import DEFAULT_PORT
+from agentsidebar import __version__
+from agentsidebar.__main__ import _acquire_single_instance, main
+from agentsidebar.autolaunch import AutoLaunchInstallResult
+from agentsidebar.server import DEFAULT_PORT
 
 
 class TestMain:
     def test_reload_panel_bypasses_the_held_monitor_lock(self) -> None:
         with (
-            patch("iterm_agents.__main__.iterm2.run_until_complete") as runner,
-            patch("iterm_agents.__main__._acquire_single_instance") as lock,
+            patch("agentsidebar.__main__.iterm2.run_until_complete") as runner,
+            patch("agentsidebar.__main__._acquire_single_instance") as lock,
         ):
             main(["--reload-panel"])
         runner.assert_called_once()
@@ -28,13 +29,13 @@ class TestMain:
 
         assert excinfo.value.code == 0
         captured = capsys.readouterr()
-        assert captured.out == f"iterm-agents {__version__}\n"
+        assert captured.out == f"agentsidebar {__version__}\n"
 
     def test_default_port_is_forwarded_to_runner(self) -> None:
         with (
-            patch("iterm_agents.__main__._run", new_callable=AsyncMock) as mock_run,
-            patch("iterm_agents.__main__.iterm2.run_forever") as mock_run_forever,
-            patch("iterm_agents.__main__._acquire_single_instance", return_value=True),
+            patch("agentsidebar.__main__._run", new_callable=AsyncMock) as mock_run,
+            patch("agentsidebar.__main__.iterm2.run_forever") as mock_run_forever,
+            patch("agentsidebar.__main__._acquire_single_instance", return_value=True),
         ):
             main([])
             callback = mock_run_forever.call_args.args[0]
@@ -44,9 +45,9 @@ class TestMain:
 
     def test_port_argument_is_forwarded_to_runner(self) -> None:
         with (
-            patch("iterm_agents.__main__._run", new_callable=AsyncMock) as mock_run,
-            patch("iterm_agents.__main__.iterm2.run_forever") as mock_run_forever,
-            patch("iterm_agents.__main__._acquire_single_instance", return_value=True),
+            patch("agentsidebar.__main__._run", new_callable=AsyncMock) as mock_run,
+            patch("agentsidebar.__main__.iterm2.run_forever") as mock_run_forever,
+            patch("agentsidebar.__main__._acquire_single_instance", return_value=True),
         ):
             main(["--port", "50123"])
             callback = mock_run_forever.call_args.args[0]
@@ -58,8 +59,8 @@ class TestMain:
         self, capsys: pytest.CaptureFixture[str]
     ) -> None:
         with (
-            patch("iterm_agents.__main__._acquire_single_instance", return_value=False),
-            patch("iterm_agents.__main__.iterm2.run_forever") as mock_run_forever,
+            patch("agentsidebar.__main__._acquire_single_instance", return_value=False),
+            patch("agentsidebar.__main__.iterm2.run_forever") as mock_run_forever,
         ):
             main([])
 
@@ -67,7 +68,7 @@ class TestMain:
         assert "already running" in capsys.readouterr().out
 
     def test_single_instance_lock_is_exclusive(self, tmp_path: Path) -> None:
-        lock = tmp_path / "iterm-agents.lock"
+        lock = tmp_path / "agentsidebar.lock"
         assert _acquire_single_instance(lock)
         assert not _acquire_single_instance(lock)
 
@@ -76,11 +77,11 @@ class TestMain:
         capsys: pytest.CaptureFixture[str],
     ) -> None:
         result = AutoLaunchInstallResult(
-            path=Path("/tmp/iterm-agents.py"), changed=True, mode="binary"
+            path=Path("/tmp/agentsidebar.py"), changed=True, mode="binary"
         )
         with (
-            patch("iterm_agents.__main__.install_autolaunch", return_value=result) as mock_install,
-            patch("iterm_agents.__main__.iterm2.run_forever") as mock_run_forever,
+            patch("agentsidebar.__main__.install_autolaunch", return_value=result) as mock_install,
+            patch("agentsidebar.__main__.iterm2.run_forever") as mock_run_forever,
         ):
             main(["--install-autolaunch"])
 

@@ -1,3 +1,4 @@
+# Changed for agentsidebar (madebyfwd), 2026-12-02: renamed from iterm-agents to agentsidebar.
 """Best-effort Git metadata and worktree grouping for session directories."""
 
 from __future__ import annotations
@@ -7,7 +8,7 @@ from pathlib import Path
 
 from git import Repo
 
-from iterm_agents.models import GitInfo
+from agentsidebar.models import GitInfo
 
 
 def get_git_info(path: str) -> GitInfo:

@@ -72,7 +72,7 @@ seconds. It can rebuild a previously responsive, confirmed active panel after
 60 seconds without acknowledgement, respecting hidden Toolbelts, active edits,
 sleep/wake grace periods, and a five-minute recovery cooldown. It measures
 JavaScript responsiveness, not GPU painting. No system-log polling is involved.
-Tool registration is global, so a rebuild can replace every Agents view.
+Tool registration is global, so a rebuild can replace every Agent Sidebar view.
 
 `recovery.py` shares tool registration between the server and `--reload-panel`.
 The CLI discovers and verifies the local monitor through a per-user runtime

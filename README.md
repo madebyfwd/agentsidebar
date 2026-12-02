@@ -1,12 +1,12 @@
-# iterm-agents
+<!-- Changed for agentsidebar (madebyfwd), 2026-12-02: renamed from iterm-agents to agentsidebar. -->
+
+# agentsidebar
 
 [简体中文](README.md) | [English](README.en.md)
 
-![iterm-agents：五种智能体，一个面板。查看运行状态，跳转到已完成的会话](docs/promo-iterm-agents.png)
-
 在 iTerm2 工具栏（Toolbelt）里一眼看到所有 AI 编程智能体的状态：谁在运行、谁已完成、谁在空闲。点击会话即可跳到对应窗格，接手下一步
 
-![完整的 iTerm2 窗口：左侧为终端窗格，右侧为 Agents 面板](docs/iterm-window.png)
+![完整的 iTerm2 窗口：左侧为终端窗格，右侧为 Agent Sidebar 面板](docs/iterm-window.png)
 
 支持 Claude Code、Codex、Cursor Agent、Devin CLI、Kimi Code、Qoder CN CLI 和 Antigravity CLI（`agy`）。
 
@@ -19,7 +19,7 @@
 
 ## 安装
 
-需要 macOS 和 [iTerm2](https://iterm2.com/)，以及至少一个已安装并登录的智能体 CLI（iterm-agents 只监控，不会安装或启动它们）。
+需要 macOS 和 [iTerm2](https://iterm2.com/)，以及至少一个已安装并登录的智能体 CLI（agentsidebar 只监控，不会安装或启动它们）。
 
 **1. 配置 iTerm2**
 
@@ -29,14 +29,14 @@
 **2. 在 iTerm2 中运行安装命令**
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/faithk7/iterm-agents/main/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/madebyfwd/agentsidebar/main/install.sh | bash
 ```
 
-脚本会自动配置 uv、Python 和依赖，并设置随 iTerm2 自动启动。默认装在 `~/.local/share/iterm-agents`，不需要 Homebrew 或 `sudo`。如果 `git --version` 报错，先运行 `xcode-select --install`。
+脚本会自动配置 uv、Python 和依赖，并设置随 iTerm2 自动启动。默认装在 `~/.local/share/agentsidebar`，不需要 Homebrew 或 `sudo`。如果 `git --version` 报错，先运行 `xcode-select --install`。
 
 **3. 重启 iTerm2**
 
-按 `Cmd+Q` 退出后重新打开，右侧会出现 **Agents** 面板（没有的话选择 **View → Show Toolbelt**）。在终端里运行 `claude`、`codex` 等智能体，面板就会显示它们。
+按 `Cmd+Q` 退出后重新打开，右侧会出现 **Agent Sidebar** 面板（没有的话选择 **View → Show Toolbelt**）。在终端里运行 `claude`、`codex` 等智能体，面板就会显示它们。
 
 ## 使用
 
@@ -54,14 +54,14 @@ curl -fsSL https://raw.githubusercontent.com/faithk7/iterm-agents/main/install.s
 **卸载**：
 
 ```bash
-rm "$HOME/Library/Application Support/iTerm2/Scripts/AutoLaunch/iterm-agents.py"
-pkill -f 'bin/iterm-agents'
-rm -rf "$HOME/.local/share/iterm-agents"
+rm "$HOME/Library/Application Support/iTerm2/Scripts/AutoLaunch/agentsidebar.py"
+pkill -f 'bin/agentsidebar'
+rm -rf "$HOME/.local/share/agentsidebar"
 ```
 
-只想关闭自动启动时，只删第一行的脚本即可，之后仍可手动运行 `"$HOME/.local/share/iterm-agents/venv/bin/iterm-agents"`。
+只想关闭自动启动时，只删第一行的脚本即可，之后仍可手动运行 `"$HOME/.local/share/agentsidebar/venv/bin/agentsidebar"`。
 
-面板空白或卡住时，运行 `"$HOME/.local/share/iterm-agents/venv/bin/iterm-agents" --reload-panel` 重建面板，不影响终端会话。不想自动启动时，可以保持 `iterm-agents` 命令在一个标签页里运行，`Ctrl+C` 停止；需要固定端口时加 `--port 50123`。
+面板空白或卡住时，运行 `"$HOME/.local/share/agentsidebar/venv/bin/agentsidebar" --reload-panel` 重建面板，不影响终端会话。不想自动启动时，可以保持 `agentsidebar` 命令在一个标签页里运行，`Ctrl+C` 停止；需要固定端口时加 `--port 50123`。
 
 <details>
 <summary>从源码安装（开发者）</summary>
@@ -69,11 +69,11 @@ rm -rf "$HOME/.local/share/iterm-agents"
 先完成上面的 iTerm2 配置，再在 iTerm2 中执行：
 
 ```bash
-git clone https://github.com/faithk7/iterm-agents.git
-cd iterm-agents
+git clone https://github.com/madebyfwd/agentsidebar.git
+cd agentsidebar
 uv sync
-uv run iterm-agents                       # 手动运行；Ctrl+C 停止
-uv run iterm-agents --install-autolaunch  # 可选：随 iTerm2 自动启动
+uv run agentsidebar                       # 手动运行；Ctrl+C 停止
+uv run agentsidebar --install-autolaunch  # 可选：随 iTerm2 自动启动
 ```
 
 也可以用本地仓库运行安装脚本：`bash install.sh --source .`（`--no-autolaunch` 不设置自动启动，`--force-autolaunch` 覆盖已有的启动脚本，`--help` 查看全部选项）。
@@ -92,8 +92,8 @@ uv run mypy src/         # 类型检查
 
 ## 检测原理
 
-通过本地 CLI 进程识别智能体会话，再结合子进程、系统活动信号和终端屏幕提示判断是否在处理任务；从运行转为空闲时显示 **done**。屏幕提示目前只匹配英文文本。细节见[进程检测](src/iterm_agents/detector.py)和[屏幕信号](src/iterm_agents/screen_signals.py)。
+通过本地 CLI 进程识别智能体会话，再结合子进程、系统活动信号和终端屏幕提示判断是否在处理任务；从运行转为空闲时显示 **done**。屏幕提示目前只匹配英文文本。细节见[进程检测](src/agentsidebar/detector.py)和[屏幕信号](src/agentsidebar/screen_signals.py)。
 
 ## 致谢与许可证
 
-本项目衍生自 [@mkusaka](https://github.com/mkusaka) 的 [it2ag](https://github.com/mkusaka/it2ag)，详见 [NOTICE](NOTICE)。许可证 GPL-2.0，见 [LICENSE](LICENSE)。
+本项目是 [iterm-agents](https://github.com/faithk7/iterm-agents) 的分支（fork），由 madebyfwd 修改（改名以便与原版同时运行）。iterm-agents 衍生自 [@mkusaka](https://github.com/mkusaka) 的 [it2ag](https://github.com/mkusaka/it2ag)，详见 [NOTICE](NOTICE)。许可证 GPL-2.0，见 [LICENSE](LICENSE)。

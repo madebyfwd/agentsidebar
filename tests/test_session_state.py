@@ -1,6 +1,7 @@
+# Changed for agentsidebar (madebyfwd), 2026-12-02: renamed from iterm-agents to agentsidebar.
 from __future__ import annotations
 
-from iterm_agents.session_state import AWAITING_USER_STATE, SessionStateTracker
+from agentsidebar.session_state import AWAITING_USER_STATE, SessionStateTracker
 
 
 def _session(

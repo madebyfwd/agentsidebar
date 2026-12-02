@@ -1,13 +1,22 @@
-iterm-agents is derived from it2ag.
+agentsidebar is a fork of iterm-agents, which is derived from it2ag.
 
-Upstream: https://github.com/mkusaka/it2ag
-Author: mkusaka
+Fork:     agentsidebar, https://github.com/madebyfwd/agentsidebar
+Forked from: https://github.com/faithk7/iterm-agents (author: k7)
+Derived from: https://github.com/mkusaka/it2ag (author: mkusaka)
 License: GNU General Public License, version 2
 
 The process scan, iTerm2 toolbelt panel, session list, git and worktree
 grouping, click-to-focus, and the Claude Code and Codex activity signals
-come from that project.
+come from it2ag. iterm-agents added recognition for the Cursor Agent CLI,
+the Devin CLI, Kimi Code, Qoder CN, and the Antigravity CLI.
 
-This repository is separate. It adds recognition for the Cursor Agent CLI,
-the Devin CLI, Kimi Code, and Qoder CN, and it registers its own toolbelt panel
-(`dev.iterm-agents.monitor`) so it can run beside it2ag.
+Changes in agentsidebar (madebyfwd):
+
+- 2026-12-02: Renamed from iterm-agents to agentsidebar (Python package,
+  command, install folder ~/.local/share/agentsidebar, AutoLaunch script,
+  and toolbelt panel id `dev.agentsidebar.monitor`) so it can run beside
+  iterm-agents and it2ag. The panel is titled "Agent Sidebar", and the
+  upstream promo image was removed.
+
+Each file changed in agentsidebar carries a note at its top saying so, with
+the date of the change, as section 2(a) of the GPL asks.
