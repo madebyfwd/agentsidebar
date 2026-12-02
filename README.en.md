@@ -310,6 +310,13 @@ you the exact text before it types.
 
 ## Troubleshooting
 
+**Tabs are gone after iTerm2 quits or updates.** By default iTerm2 follows
+macOS's "Close windows when quitting an application" (System Settings >
+Desktop & Dock), which is on by default. Untick it, and in iTerm2 Settings >
+General > Startup keep "Use System Window Restoration Setting". The panel shows
+a note while this would lose your tabs; it only reads the settings, never
+changes them.
+
 If the Agent Sidebar panel is blank or frozen while the monitor is running, rebuild
 its panels without restarting your terminal sessions:
 

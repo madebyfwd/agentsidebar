@@ -1,4 +1,5 @@
-# Changed for agentsidebar (madebyfwd), 2026-12-02: renamed from iterm-agents to agentsidebar.
+# Changed for agentsidebar (madebyfwd), 2026-12-02: renamed from iterm-agents to agentsidebar;
+# reformatted.
 """Pure screen-text signals for live agent turns.
 
 Hints must belong to the live composer, because transcripts can quote the
@@ -43,9 +44,8 @@ def agy_screen_shows_active_turn(screen_text: str) -> bool:
     return (
         len(lines) >= 2
         and lines[-2].startswith("──")
-        and re.match(
-            r"^(?:esc to cancel|Press up to edit queued messages)(?:\s{2,}|$)", lines[-1]
-        ) is not None
+        and re.match(r"^(?:esc to cancel|Press up to edit queued messages)(?:\s{2,}|$)", lines[-1])
+        is not None
     )
 
 

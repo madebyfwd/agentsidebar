@@ -166,6 +166,28 @@ Teammates' sessions are not included.
 
 Not needed: transcript path, worktree path, start and end times.
 
+## 4b. `GET /api/sidebar/sessions/recent` (live on production, 2026-12-02)
+
+For "Reopen my sessions". Fetched only when the person opens the Reopen list;
+nothing from the Mac in the URL. Same ETag/304 and rate limit as the other
+sidebar routes.
+
+```json
+{ "sessions": [ { "id": "…", "appId": "… or null", "name": "…", "workingOn": "… or null",
+  "branch": "…", "claudeSessionId": "… or null", "folder": "/Users/… or ~/… or null",
+  "status": "running | waiting | idle | ended", "lastActivityAt": "ISO 8601",
+  "endedAt": "ISO 8601 or null" } ] }
+```
+
+- The key holder's sessions on their Macs (cloud sessions left out) with
+  activity in the last 7 days, newest first, at most 100, one per
+  `claudeSessionId`. It lists recent sessions, not only ended ones, because a
+  crash or a Mac restart never records an end.
+- `claudeSessionId` is null when it isn't safe to type; `folder` is null when
+  unknown.
+- The sidebar never types `folder`: it checks it locally and opens the pane
+  there through iTerm2's API (docs/connect-design.md).
+
 ## 5. How often, and errors
 
 - Sessions: every 5 seconds while the panel is open, apps: every 5 minutes

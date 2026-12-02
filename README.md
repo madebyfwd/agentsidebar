@@ -117,6 +117,10 @@ uv run mypy src/         # 类型检查
 
 </details>
 
+## iTerm2 退出后标签页消失
+
+iTerm2 默认遵循 macOS 的“退出应用时关闭窗口”（系统设置 > 桌面与程序坞），该选项默认开启。取消勾选它，并在 iTerm2 设置 > General > Startup 中保留 “Use System Window Restoration Setting”。会丢失标签页时，面板会显示提示；它只读取这些设置，从不修改。
+
 ## 检测原理
 
 通过本地 CLI 进程识别智能体会话，再结合子进程、系统活动信号和终端屏幕提示判断是否在处理任务；从运行转为空闲时显示 **done**。屏幕提示目前只匹配英文文本。细节见[进程检测](src/agentsidebar/detector.py)和[屏幕信号](src/agentsidebar/screen_signals.py)。

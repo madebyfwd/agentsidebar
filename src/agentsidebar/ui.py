@@ -1,5 +1,5 @@
 # Changed for agentsidebar (madebyfwd), 2026-12-02: renamed from iterm-agents to agentsidebar;
-# added Connect to fwdbuilder, its session details, and Restart.
+# added Connect to fwdbuilder, its session details, and Restart; fixed lint.
 """HTML UI template for the Toolbelt WebView."""
 
 from __future__ import annotations
@@ -192,8 +192,12 @@ AGENT_MONITOR_HTML = """<!DOCTYPE html>
     border-radius: 50% / 3px;
     background: #8b5cf6;
   }
-  .agent.running { border-left-color: #d7ba7d; background: linear-gradient(to bottom, #3a321a, #2d2d2d); }
-  .agent.running:hover, .agent.running.focused { background: linear-gradient(to bottom, #473d1f, #383838); }
+  .agent.running {
+    border-left-color: #d7ba7d; background: linear-gradient(to bottom, #3a321a, #2d2d2d);
+  }
+  .agent.running:hover, .agent.running.focused {
+    background: linear-gradient(to bottom, #473d1f, #383838);
+  }
   /* A highlight sweeps down the running card's left bar. */
   .agent.running::after {
     content: '';
@@ -203,15 +207,20 @@ AGENT_MONITOR_HTML = """<!DOCTYPE html>
     bottom: 0;
     width: 3px;
     border-radius: 4px 0 0 4px;
-    background: linear-gradient(to bottom, #b8860b 0%, #ffe680 25%, #b8860b 50%, #ffe680 75%, #b8860b 100%) 0 0 / 100% 200%;
+    background: linear-gradient(to bottom,
+      #b8860b 0%, #ffe680 25%, #b8860b 50%, #ffe680 75%, #b8860b 100%) 0 0 / 100% 200%;
     animation: bar-shine 1.6s linear infinite;
     animation-delay: var(--shine-delay, 0s);
     pointer-events: none;
   }
   /* Two peaks per 200% tile: one highlight is always on the bar, wrapping top to bottom. */
   @keyframes bar-shine { from { background-position: 0 100%; } to { background-position: 0 0; } }
-  .agent.awaiting-user { border-left-color: #4ec9b0; background: linear-gradient(to bottom, #1f3a33, #2d2d2d); }
-  .agent.awaiting-user:hover, .agent.awaiting-user.focused { background: linear-gradient(to bottom, #25463d, #383838); }
+  .agent.awaiting-user {
+    border-left-color: #4ec9b0; background: linear-gradient(to bottom, #1f3a33, #2d2d2d);
+  }
+  .agent.awaiting-user:hover, .agent.awaiting-user.focused {
+    background: linear-gradient(to bottom, #25463d, #383838);
+  }
   .agent.idle { border-left-color: #555; }
   /* fwdbuilder: a Claude Code session waiting for an OK. */
   .agent.waiting {
@@ -238,7 +247,8 @@ AGENT_MONITOR_HTML = """<!DOCTYPE html>
   .status { font-weight: bold; font-size: 11px; }
   .running .status {
     color: #d7ba7d;
-    background: linear-gradient(to right, #c8a24a 0%, #fff0a8 25%, #c8a24a 50%, #fff0a8 75%, #c8a24a 100%) 0 0 / 200% 100%;
+    background: linear-gradient(to right,
+      #c8a24a 0%, #fff0a8 25%, #c8a24a 50%, #fff0a8 75%, #c8a24a 100%) 0 0 / 200% 100%;
     -webkit-background-clip: text;
     background-clip: text;
     -webkit-text-fill-color: transparent;
@@ -251,10 +261,15 @@ AGENT_MONITOR_HTML = """<!DOCTYPE html>
   /* One-time flash when a session finishes. */
   .agent.just-done { animation: done-glow 0.6s ease-out var(--flash-delay, 0s); }
   .just-done .status { animation: done-text 0.6s ease-out var(--flash-delay, 0s); }
-  @keyframes done-glow { from { box-shadow: 0 0 10px 1px #4ec9b0; } to { box-shadow: 0 0 0 0 transparent; } }
+  @keyframes done-glow {
+    from { box-shadow: 0 0 10px 1px #4ec9b0; }
+    to { box-shadow: 0 0 0 0 transparent; }
+  }
   @keyframes done-text { from { color: #d2fff6; } to { color: #6fd3bf; } }
   @media (prefers-reduced-motion: reduce) {
-    .agent.running::after, .running .status, .agent.just-done, .just-done .status { animation: none; }
+    .agent.running::after, .running .status, .agent.just-done, .just-done .status {
+      animation: none;
+    }
   }
   .idle .status { color: #808080; }
   .agent-type {
@@ -357,6 +372,13 @@ AGENT_MONITOR_HTML = """<!DOCTYPE html>
     padding: 0 3px; font-size: 10px; flex: none;
   }
   [data-open-url] { cursor: pointer; }
+  /* iTerm2 won't reopen its tabs after it quits (docs/connect-design.md). */
+  #restore-note {
+    margin-bottom: 8px; padding: 6px 8px; font-size: 11px; color: #d4d4d4;
+    background: #3a321a; border-left: 3px solid #d7ba7d; border-radius: 3px;
+  }
+  #restore-note .restore-why { color: #9d9d9d; margin-top: 2px; }
+  #restore-note .restore-actions { display: flex; gap: 10px; margin-top: 5px; flex-wrap: wrap; }
   .app-link { margin-left: 5px; color: #808080; font-weight: normal; }
   .app-link:hover { color: #9cdcfe; text-decoration: none; }
   .card-repo { color: #9d9d9d; margin-right: 6px; }
@@ -420,6 +442,7 @@ AGENT_MONITOR_HTML = """<!DOCTYPE html>
       <button class="refresh-btn" onclick="loadSessions()">&#8635;</button>
     </span>
   </div>
+  <div id="restore-note" role="status" hidden></div>
   <input type="text" class="search-box" id="search"
          placeholder="Search sessions and groups…"
          oninput="searchSessions()">
@@ -1098,7 +1121,8 @@ AGENT_MONITOR_HTML = """<!DOCTYPE html>
       } catch (error) {
         if (closing) {
           status.textContent = error.status === 409
-            ? `${change.group ? 'Group' : 'Selection'} changed or is closing. Check its sessions and try again.`
+            ? `${change.group ? 'Group' : 'Selection'} changed or is closing. ` +
+              'Check its sessions and try again.'
             : 'Could not confirm the close result. Check which sessions are still open.';
         } else {
           status.textContent = change.action === 'reorder'
@@ -1554,8 +1578,11 @@ AGENT_MONITOR_HTML = """<!DOCTYPE html>
         : '';
       const flashAge = Date.now() - (finishedAt.get(s.id) ?? -Infinity);
       const flashing = flashAge < FLASH_MS;
-      return `<div class="agent ${meta.cls}${s.focused ? ' current' : ''}${selectedSessions.has(s.id) ? ' selected' : ''}${flashing ? ' just-done' : ''}"
-                   data-session="${s.id}" draggable="true"${flashing ? ` style="--flash-delay:-${flashAge}ms"` : ''}>
+      const classes = [meta.cls, s.focused && 'current', selectedSessions.has(s.id) && 'selected',
+        flashing && 'just-done'].filter(Boolean).join(' ');
+      const flashStyle = flashing ? ` style="--flash-delay:-${flashAge}ms"` : '';
+      return `<div class="agent ${classes}"
+                   data-session="${s.id}" draggable="true"${flashStyle}>
         <div class="agent-top">
           <span class="status">${meta.icon} ${meta.label}</span>
           <span class="agent-top-right">
@@ -1585,7 +1612,11 @@ AGENT_MONITOR_HTML = """<!DOCTYPE html>
         case 'running':
           return { cls: 'running', icon: '&#9679;', label: 'running' };
         case 'awaiting_user':
-          return { cls: 'awaiting-user', icon: '<svg class="done-mark" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="6" r="5.2" stroke-width="1"/><path d="M3.3 6.3l1.9 1.9 3.5-4" stroke-width="1.5"/></svg>', label: 'done' };
+          return { cls: 'awaiting-user', label: 'done', icon:
+            '<svg class="done-mark" viewBox="0 0 12 12" fill="none" stroke="currentColor" ' +
+            'stroke-linecap="round" stroke-linejoin="round">' +
+            '<circle cx="6" cy="6" r="5.2" stroke-width="1"/>' +
+            '<path d="M3.3 6.3l1.9 1.9 3.5-4" stroke-width="1.5"/></svg>' };
         case 'idle':
           return { cls: 'idle', icon: '&#9675;', label: 'idle' };
         case 'waiting':
@@ -1789,6 +1820,58 @@ AGENT_MONITOR_HTML = """<!DOCTYPE html>
       await loadSessions();
     }
 
+    // The "tabs won't come back" note: read-only, it never changes a setting.
+    function renderRestoreNote(state) {
+      const note = document.getElementById('restore-note');
+      note.replaceChildren();
+      note.hidden = !state || state.tabsComeBack || state.hidden;
+      if (note.hidden) return;
+      const title = document.createElement('div');
+      title.textContent = "iTerm2 won't reopen your tabs after it quits";
+      const why = document.createElement('div');
+      why.className = 'restore-why';
+      const macos = state.fix === 'macos';
+      why.textContent = state.reason + (macos
+        ? ' In Desktop & Dock, untick "Close windows when quitting an application".'
+        : ' In iTerm2 Settings > General > Startup, choose ' +
+          '"Use System Window Restoration Setting".');
+      const actions = document.createElement('div');
+      actions.className = 'restore-actions';
+      const choices = [["Don't show again", 'hide']];
+      if (macos) choices.unshift(['Open Desktop & Dock', 'open-settings']);
+      for (const [label, action] of choices) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'fwd-link';
+        button.textContent = label;
+        button.addEventListener('click', () => restoreAction(action));
+        actions.appendChild(button);
+      }
+      note.append(title, why, actions);
+    }
+
+    async function loadRestoreNote() {
+      try {
+        renderRestoreNote((await panelRequest('/api/restoration', true)).data);
+      } catch (error) {}
+    }
+
+    async function restoreAction(action) {
+      try {
+        renderRestoreNote((await panelRequest('/api/restoration', true, {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({action}),
+        })).data);
+      } catch (error) {}
+    }
+
+    // The setting only changes in System Settings: check again when the person
+    // comes back to iTerm2 while the note shows, so it goes away by itself.
+    window.addEventListener('focus', () => {
+      if (!document.getElementById('restore-note').hidden) loadRestoreNote();
+    });
+
     // Restart (docs/connect-design.md): the only time the sidebar types into a terminal.
     function outdatedSessions() {
       return allSessions.filter(s =>
@@ -1946,7 +2029,10 @@ AGENT_MONITOR_HTML = """<!DOCTYPE html>
       });
       // Catch up on changes missed while the event stream was down.
       es.addEventListener('open', () => {
-        if (eventsSource === es) loadFwdbuilder();
+        if (eventsSource === es) {
+          loadFwdbuilder();
+          loadRestoreNote();
+        }
       });
       // Application acknowledgements establish JS responsiveness, not GPU
       // health. Hidden/suspended pages are never assumed to be broken.

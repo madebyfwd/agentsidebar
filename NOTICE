@@ -22,6 +22,9 @@ Changes in agentsidebar (madebyfwd):
 - 2026-12-02: Added fwdbuilder's details on Claude Code cards, the Elsewhere
   line, and Restart (src/agentsidebar/restart.py): on the person's click only,
   types `/exit` then `claude --resume <id>` into an idle Claude Code tab.
+- 2026-12-02: Grouped sessions by fwdbuilder app; added a read-only note when
+  iTerm2 won't reopen its tabs after quitting (src/agentsidebar/restoration.py);
+  fixed the inherited test, lint, format and type failures.
 
 Each file changed in agentsidebar carries a note at its top saying so, with
 the date of the change, as section 2(a) of the GPL asks.

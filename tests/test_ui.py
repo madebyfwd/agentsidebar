@@ -1,5 +1,5 @@
 # Changed for agentsidebar (madebyfwd), 2026-12-02: renamed from iterm-agents to agentsidebar;
-# added Connect to fwdbuilder, its session details, and Restart.
+# added Connect to fwdbuilder, its session details, and Restart; fixed lint.
 """Exercise the embedded panel script without adding a browser dependency."""
 
 import json
@@ -17,7 +17,10 @@ def test_panels_bind_independently_before_cross_window_activation() -> None:
         pytest.skip("Node.js is needed to exercise the panel JavaScript")
     script = AGENT_MONITOR_HTML.split("<script>", 1)[1].split("</script>", 1)[0]
     result = subprocess.run(
-        [node, "-e", r"""
+        [
+            node,
+            "-e",
+            r"""
 const assert = require('node:assert/strict');
 const vm = require('node:vm');
 const script = JSON.parse(require('node:fs').readFileSync(0, 'utf8'));
@@ -289,7 +292,8 @@ async function settle() {for (let i = 0; i < 40; i++) await Promise.resolve();}
 
   const stalled = makePanel('agentsidebar:window:w1');
   await settle();
-  const previousHtml = vm.runInContext("document.getElementById('sessions').innerHTML", stalled.context);
+  const previousHtml =
+    vm.runInContext("document.getElementById('sessions').innerHTML", stalled.context);
   stalled.context.fetch = (_url, options) => new Promise((resolve, reject) => {
     options.signal.addEventListener('abort', () => reject(new Error('request timed out')));
   });
@@ -301,17 +305,20 @@ async function settle() {for (let i = 0; i < 40; i++) await Promise.resolve();}
     'a timed-out fetch must release the refresh guard');
   assert.equal(vm.runInContext("document.getElementById('sessions').innerHTML", stalled.context),
     previousHtml, 'a transient failure must keep the last good cards');
-  assert.equal(vm.runInContext("document.getElementById('connection-status').hidden", stalled.context), false);
+  const statusHidden = () =>
+    vm.runInContext("document.getElementById('connection-status').hidden", stalled.context);
+  assert.equal(statusHidden(), false);
   stalled.context.fetch = async () => ({json: async () => [
     {id: 'recovered', name: 'recovered', agent_state: 'idle', window_id: 'w1'},
   ]});
   await vm.runInContext('loadSessions(true)', stalled.context);
   assert.equal(vm.runInContext('allSessions[0].id', stalled.context), 'recovered');
-  assert.equal(vm.runInContext("document.getElementById('connection-status').hidden", stalled.context), true);
+  assert.equal(statusHidden(), true);
   // A running→done flip flashes once; a session first seen as done does not.
   const flashHtml = async state => {
     stalled.context.fetch = async () => ({json: async () => [
-      {id: 'flash', name: 'flash', agent_state: state, awaiting_user: state === 'awaiting_user', window_id: 'w1'},
+      {id: 'flash', name: 'flash', agent_state: state,
+        awaiting_user: state === 'awaiting_user', window_id: 'w1'},
     ]});
     await vm.runInContext('loadSessions(true)', stalled.context);
     return vm.runInContext("document.getElementById('sessions').innerHTML", stalled.context);
@@ -320,8 +327,12 @@ async function settle() {for (let i = 0; i < 40; i++) await Promise.resolve();}
   await flashHtml('running');
   assert.ok((await flashHtml('awaiting_user')).includes('just-done'));
 })().catch(error => {console.error(error); process.exitCode = 1;});
-"""],
-        input=json.dumps(script), text=True, capture_output=True, timeout=10,
+""",
+        ],
+        input=json.dumps(script),
+        text=True,
+        capture_output=True,
+        timeout=10,
     )
     assert result.returncode == 0, result.stderr
 
@@ -714,7 +725,10 @@ def test_fwdbuilder_line_shows_each_connection_state() -> None:
         pytest.skip("Node.js is needed to exercise the panel JavaScript")
     script = AGENT_MONITOR_HTML.split("<script>", 1)[1].split("</script>", 1)[0]
     result = subprocess.run(
-        [node, "-e", r"""
+        [
+            node,
+            "-e",
+            r"""
 const assert = require('node:assert/strict');
 const vm = require('node:vm');
 const script = JSON.parse(require('node:fs').readFileSync(0, 'utf8'));
@@ -777,7 +791,8 @@ assert.equal(line().text, 'Disconnected from fwdbuilder · Connect again');
 render({...base, state: 'not_connected', notice: 'The code expired.'});
 assert.equal(line().text, 'Connect to fwdbuilder The code expired.');
 console.log('DONE fwdbuilder line');
-"""],
+""",
+        ],
         input=json.dumps(script),
         capture_output=True,
         text=True,
@@ -795,7 +810,10 @@ def test_card_shows_fwdbuilder_details_and_escapes_them() -> None:
         pytest.skip("Node.js is needed to exercise the panel JavaScript")
     script = AGENT_MONITOR_HTML.split("<script>", 1)[1].split("</script>", 1)[0]
     result = subprocess.run(
-        [node, "-e", r"""
+        [
+            node,
+            "-e",
+            r"""
 const assert = require('node:assert/strict');
 const vm = require('node:vm');
 const script = JSON.parse(require('node:fs').readFileSync(0, 'utf8'));
@@ -852,7 +870,8 @@ assert.ok(!card3({id: 'p4', agent_type: 'claude', agent_state: 'running', path: 
 assert.ok(!card3({id: 'p5', agent_type: 'claude', agent_state: 'idle', path: '/p',
   fwd: {...fwdIdle, pluginOutdated: false}}).includes('fwd-update'), 'only outdated sessions');
 console.log('DONE fwdbuilder card');
-"""],
+""",
+        ],
         input=json.dumps(script),
         capture_output=True,
         text=True,

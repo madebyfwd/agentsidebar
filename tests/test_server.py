@@ -1,4 +1,5 @@
-# Changed for agentsidebar (madebyfwd), 2026-12-02: renamed from iterm-agents to agentsidebar.
+# Changed for agentsidebar (madebyfwd), 2026-12-02: renamed from iterm-agents to agentsidebar;
+# reformatted.
 from __future__ import annotations
 
 import asyncio
@@ -133,7 +134,9 @@ class _GatedScanSession(_ScanSession):
 
 class _ScanTab:
     def __init__(
-        self, sessions: list[_ScanSession], active_session_id: str | None = None,
+        self,
+        sessions: list[_ScanSession],
+        active_session_id: str | None = None,
         tab_id: str = "",
     ) -> None:
         self.tab_id = tab_id or f"tab-{id(self)}"
@@ -166,18 +169,14 @@ class _App:
         self.enabled = enabled
         self.activations: list[str] = []
         self.current_terminal_window_id = next(iter(shown), None)
-        self.terminal_windows = [
-            _ToolbeltWindow(window_id, self) for window_id in shown
-        ]
+        self.terminal_windows = [_ToolbeltWindow(window_id, self) for window_id in shown]
 
     @property
     def current_window(self) -> _ToolbeltWindow | None:
         return self.get_window_by_id(self.current_terminal_window_id)
 
     def get_window_by_id(self, window_id: str | None) -> _ToolbeltWindow | None:
-        return next(
-            (w for w in self.terminal_windows if w.window_id == window_id), None
-        )
+        return next((w for w in self.terminal_windows if w.window_id == window_id), None)
 
     async def async_refresh_focus(self) -> None:
         pass
@@ -236,10 +235,12 @@ class TestAgentMonitorServer:
             first = await client.ws_connect(site.make_url("/api/ws?window=w1"))
             second = await client.ws_connect(site.make_url("/api/ws?window=w2"))
             assert await first.receive_json(timeout=1) == {
-                "event": "focus-changed", "data": {"window_id": "w1", "focused": ["s-1"]},
+                "event": "focus-changed",
+                "data": {"window_id": "w1", "focused": ["s-1"]},
             }
             assert await second.receive_json(timeout=1) == {
-                "event": "focus-changed", "data": {"window_id": "w2", "focused": ["s-2"]},
+                "event": "focus-changed",
+                "data": {"window_id": "w2", "focused": ["s-2"]},
             }
             server._focused_by_window["w1"] = "s-3"
             await server._broadcast_focus()
@@ -249,7 +250,8 @@ class TestAgentMonitorServer:
             await server._broadcast_sse("sessions-changed")
             for socket in (first, second):
                 assert await socket.receive_json(timeout=1) == {
-                    "event": "sessions-changed", "data": {},
+                    "event": "sessions-changed",
+                    "data": {},
                 }
                 await socket.close()
             async with client.get(site.make_url("/api/diagnostics")) as response:
@@ -301,14 +303,20 @@ class TestAgentMonitorServer:
         monkeypatch.setattr("agentsidebar.server.iterm2.app.async_get_app", reads)
         for _ in range(100):
             for tab_id, window_id in (("t1", "w1"), ("t2", "w1"), ("t3", "w2"), ("t4", "w2")):
-                queue.put_nowait(SimpleNamespace(
-                    active_session_changed=None, selected_tab_changed=None,
-                    window_changed=SimpleNamespace(window_id=window_id),
-                ))
-                queue.put_nowait(SimpleNamespace(
-                    active_session_changed=None, window_changed=None,
-                    selected_tab_changed=SimpleNamespace(tab_id=tab_id),
-                ))
+                queue.put_nowait(
+                    SimpleNamespace(
+                        active_session_changed=None,
+                        selected_tab_changed=None,
+                        window_changed=SimpleNamespace(window_id=window_id),
+                    )
+                )
+                queue.put_nowait(
+                    SimpleNamespace(
+                        active_session_changed=None,
+                        window_changed=None,
+                        selected_tab_changed=SimpleNamespace(tab_id=tab_id),
+                    )
+                )
         task = asyncio.create_task(server._monitor_focus_changes())
         try:
             await asyncio.sleep(0)
@@ -403,10 +411,13 @@ class TestAgentMonitorServer:
         refresh = AsyncMock()
         monkeypatch.setattr(server, "_refresh_focused_rows", refresh)
         for index in range(100):
-            queue.put_nowait(SimpleNamespace(
-                active_session_changed=None, selected_tab_changed=None,
-                window_changed=SimpleNamespace(window_id=f"w{index % 2 + 1}"),
-            ))
+            queue.put_nowait(
+                SimpleNamespace(
+                    active_session_changed=None,
+                    selected_tab_changed=None,
+                    window_changed=SimpleNamespace(window_id=f"w{index % 2 + 1}"),
+                )
+            )
         task = asyncio.create_task(server._monitor_focus_changes())
         try:
             await asyncio.sleep(0)
@@ -448,7 +459,8 @@ class TestAgentMonitorServer:
 
         monkeypatch.setattr(server, "_refresh_focused_rows", refresh)
         event = SimpleNamespace(
-            active_session_changed=None, window_changed=None,
+            active_session_changed=None,
+            window_changed=None,
             selected_tab_changed=SimpleNamespace(tab_id="tab"),
         )
         task = asyncio.create_task(server._monitor_focus_changes())
@@ -599,22 +611,32 @@ class TestAgentMonitorServer:
 
     async def test_loose_session_order_survives_fresh_scans(self) -> None:
         server = AgentMonitorServer(connection=None)  # type: ignore[arg-type]
-        server._scan_sessions = AsyncMock(return_value=[
-            {"id": "first", "root_repo": "~/project"},
-            {"id": "second", "root_repo": "~/project"},
-        ])
+        server._scan_sessions = AsyncMock(
+            return_value=[
+                {"id": "first", "root_repo": "~/project"},
+                {"id": "second", "root_repo": "~/project"},
+            ]
+        )
         await server._handle_sessions(None)
-        response = await server._handle_group(SimpleNamespace(
-            content_type="application/json",
-            json=AsyncMock(return_value={
-                "action": "reorder", "session": "second", "target": "session:first", "before": True,
-            }),
-        ))
+        response = await server._handle_group(
+            SimpleNamespace(
+                content_type="application/json",
+                json=AsyncMock(
+                    return_value={
+                        "action": "reorder",
+                        "session": "second",
+                        "target": "session:first",
+                        "before": True,
+                    }
+                ),
+            )
+        )
         assert response.status == 204
         for _ in range(2):
             snapshot = json.loads((await server._handle_sessions(None, force=True)).text)
             assert {row["id"]: row["sidebar_position"] for row in snapshot} == {
-                "first": 1, "second": 0,
+                "first": 1,
+                "second": 0,
             }
         await asyncio.gather(*server._detached_tasks)
 
@@ -624,19 +646,23 @@ class TestAgentMonitorServer:
         from aiohttp import web
 
         server = AgentMonitorServer(connection=None)  # type: ignore[arg-type]
-        server._scan_sessions = AsyncMock(return_value=[
-            {"id": "a", "root_repo": "~/project"},
-            {"id": "b", "root_repo": "~/project"},
-            {"id": "c", "root_repo": "~/other"},
-        ])
+        server._scan_sessions = AsyncMock(
+            return_value=[
+                {"id": "a", "root_repo": "~/project"},
+                {"id": "b", "root_repo": "~/project"},
+                {"id": "c", "root_repo": "~/other"},
+            ]
+        )
         await server._handle_sessions(None)
 
         async def post(**data: Any) -> web.StreamResponse:
-            return await server._handle_group(SimpleNamespace(
-                content_type="application/json",
-                json=AsyncMock(return_value=data),
-                headers={"Origin": server.url.rstrip("/")},
-            ))
+            return await server._handle_group(
+                SimpleNamespace(
+                    content_type="application/json",
+                    json=AsyncMock(return_value=data),
+                    headers={"Origin": server.url.rstrip("/")},
+                )
+            )
 
         created = await post(action="create", sessions=["a", "b"], name="G", color="#79b8f3")
         assert created.status == 204
@@ -647,9 +673,11 @@ class TestAgentMonitorServer:
         assert (await post(action="move", sessions=["a", "b"])).status == 204
         assert server._session_group_ids == {}
 
-        close = AsyncMock(return_value=SimpleNamespace(
-            close_response=SimpleNamespace(statuses=[iterm2.api_pb2.CloseResponse.OK] * 2)
-        ))
+        close = AsyncMock(
+            return_value=SimpleNamespace(
+                close_response=SimpleNamespace(statuses=[iterm2.api_pb2.CloseResponse.OK] * 2)
+            )
+        )
         monkeypatch.setattr(iterm2.rpc, "async_close", close)
         with pytest.raises(web.HTTPConflict):
             await post(action="close", sessions=["a", "gone"])
@@ -945,13 +973,9 @@ class TestAgentMonitorServer:
         )
 
         assert (
-            await server._screen_hint_state(_Session(running), AgentType.DEVIN, "idle")
-            == "running"
+            await server._screen_hint_state(_Session(running), AgentType.DEVIN, "idle") == "running"
         )
-        assert (
-            await server._screen_hint_state(_Session(idle), AgentType.DEVIN, "idle")
-            == "idle"
-        )
+        assert await server._screen_hint_state(_Session(idle), AgentType.DEVIN, "idle") == "idle"
 
     async def test_codex_interrupt_hint_is_running(self) -> None:
         server = AgentMonitorServer(connection=None)  # type: ignore[arg-type]
@@ -972,13 +996,9 @@ class TestAgentMonitorServer:
         )
 
         assert (
-            await server._screen_hint_state(_Session(running), AgentType.CODEX, "idle")
-            == "running"
+            await server._screen_hint_state(_Session(running), AgentType.CODEX, "idle") == "running"
         )
-        assert (
-            await server._screen_hint_state(_Session(idle), AgentType.CODEX, "idle")
-            == "idle"
-        )
+        assert await server._screen_hint_state(_Session(idle), AgentType.CODEX, "idle") == "idle"
 
     async def test_kimi_busy_label_is_running(self) -> None:
         server = AgentMonitorServer(connection=None)  # type: ignore[arg-type]
@@ -1006,13 +1026,9 @@ class TestAgentMonitorServer:
         )
 
         assert (
-            await server._screen_hint_state(_Session(running), AgentType.KIMI, "idle")
-            == "running"
+            await server._screen_hint_state(_Session(running), AgentType.KIMI, "idle") == "running"
         )
-        assert (
-            await server._screen_hint_state(_Session(idle), AgentType.KIMI, "idle")
-            == "idle"
-        )
+        assert await server._screen_hint_state(_Session(idle), AgentType.KIMI, "idle") == "idle"
 
     async def test_toolbelt_shown_in_every_window(self, monkeypatch: pytest.MonkeyPatch) -> None:
         # w1 is key and already showing; w2 and w3 are hidden.
@@ -1070,9 +1086,7 @@ class TestAgentMonitorServer:
         assert app.shown == {"w1": True, "w2": False, "w3": True}
         assert app.activations == ["w2", "w3", "w1"]
 
-    async def test_scan_ensures_new_windows_once(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
+    async def test_scan_ensures_new_windows_once(self, monkeypatch: pytest.MonkeyPatch) -> None:
         app = _App({"w1": False})
         app.terminal_windows[0].tabs = [_ScanTab([_ScanSession(11)])]
         _patch_iterm(monkeypatch, app)
@@ -1151,7 +1165,9 @@ class TestAgentMonitorServer:
         server._focused_by_window = {"w1": "s-1", "w2": "s-2"}
         monkeypatch.setattr(server, "_scan_sessions", AsyncMock(return_value=rows))
         for window_id, expected in (
-            ("w1", [True, False]), ("w2", [False, True]), ("", [False, False])
+            ("w1", [True, False]),
+            ("w2", [False, True]),
+            ("", [False, False]),
         ):
             response = await server._handle_sessions(SimpleNamespace(query={"window": window_id}))
             assert [row["focused"] for row in json.loads(response.text)] == expected

@@ -181,16 +181,32 @@ iTerm2's Shell Integration). If it isn't back, type nothing more and say so on
 the card: "Claude didn't exit within 15 seconds. Nothing else was typed; check
 the tab." (Martin, 2026-12-02.)
 
-## Reopen my sessions (planned after Restart; Martin, 2026-12-02)
+## Reopen my sessions (D-036 in fwdbuilder; Martin, 2026-12-02)
 
-After iTerm2 or the Mac restarts and sessions are gone, a "Reopen my sessions"
-button lists recently ended sessions and reopens the chosen ones, each in a
-new tab with `claude --resume <claudeSessionId>` in its folder. Needs from
-fwdbuilder: each session's folder and recently ended sessions beyond 10
-minutes (a contract addition, to agree with the fwdbuilder session). Follows
-the same typing rules as Restart. iTerm2's own window restoration covers an
-iTerm2 restart when macOS's "Close windows when quitting an application" is
-off.
+Paused (D-036 amendment): the restore-setting check comes first, and Reopen
+waits until Martin tests whether programs survive an iTerm2 quit.
+
+After iTerm2 or the Mac restarts and sessions are gone, "Reopen my sessions"
+lists recent sessions from `GET /api/sidebar/sessions/recent` with checkboxes.
+It offers only sessions whose `claudeSessionId` isn't running in a pane on
+this Mac. Nothing opens until the person clicks Reopen, so that click is the
+confirmation.
+
+- **Layout:** one iTerm2 tab per app, with that app's chosen sessions split
+  side by side. Sessions with no app share one "Unsorted" tab. Restoring the
+  exact previous layout is not planned for now.
+- **Checks, all local, before a session can be reopened:** the id matches
+  `^[A-Za-z0-9-]{1,64}$`; the folder exists and is under the home folder; and
+  Claude Code's projects folder for it (the folder with `/` and `.` turned
+  into `-`) holds `<id>.jsonl`. If any check fails, the session is listed
+  greyed out with the reason.
+- **Typing:** each pane starts in its folder through iTerm2's API (the folder
+  is never typed), then gets only `claude --resume <id>` once the shell
+  prompt appears.
+- **First use:** a line says exactly what it types, as with Restart.
+
+iTerm2's own window restoration also covers an iTerm2 restart when macOS's
+"Close windows when quitting an application" is off.
 
 ## Testing
 

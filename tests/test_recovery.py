@@ -1,4 +1,5 @@
-# Changed for agentsidebar (madebyfwd), 2026-12-02: renamed from iterm-agents to agentsidebar.
+# Changed for agentsidebar (madebyfwd), 2026-12-02: renamed from iterm-agents to agentsidebar;
+# reformatted.
 """Failure recovery must stay outside the renderer and avoid reload loops."""
 
 import asyncio
@@ -48,7 +49,10 @@ def stalled_panel(server, *, visible=True, busy=False):
     server._sse_clients.add(client)
     server._sse_window_ids[client] = "w1"
     server._panel_health[client] = {
-        "seen": 900.0, "visible": visible, "busy": busy, "data_age_ms": 0,
+        "seen": 900.0,
+        "visible": visible,
+        "busy": busy,
+        "data_age_ms": 0,
     }
     return client
 

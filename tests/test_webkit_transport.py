@@ -1,4 +1,6 @@
-# Changed for agentsidebar (madebyfwd), 2026-12-02: renamed from iterm-agents to agentsidebar.
+# Changed for agentsidebar (madebyfwd), 2026-12-02: renamed from iterm-agents to agentsidebar;
+# keep the WebKit view visible so its timers
+# never pause; reformatted.
 """Run the panel in native WebKit to catch browser connection-pool stalls."""
 
 from __future__ import annotations
@@ -29,14 +31,15 @@ def webkit_probe(tmp_path_factory: pytest.TempPathFactory) -> Path:
         pytest.skip("Native WebKit transport test requires macOS and clang")
     directory = tmp_path_factory.mktemp("webkit-transport")
     source = directory / "probe.m"
-    source.write_text(r'''
+    source.write_text(r"""
 #import <Cocoa/Cocoa.h>
 #import <WebKit/WebKit.h>
 @interface Probe : NSObject <WKScriptMessageHandler>
 @property(strong) WKWebView *view;
 @end
 @implementation Probe
-- (void)userContentController:(WKUserContentController *)controller didReceiveScriptMessage:(WKScriptMessage *)message {
+- (void)userContentController:(WKUserContentController *)controller
+    didReceiveScriptMessage:(WKScriptMessage *)message {
     printf("%s\n", [[message.body description] UTF8String]); fflush(stdout);
     if ([[message.body description] hasPrefix:@"DONE"]) exit(0);
 }
@@ -49,19 +52,46 @@ int main(int argc, char **argv) {
         WKWebViewConfiguration *config = [WKWebViewConfiguration new];
         [config.userContentController addScriptMessageHandler:probe name:@"result"];
     double width = argc > 2 ? [[NSString stringWithUTF8String:argv[2]] doubleValue] : 400;
-    probe.view = [[WKWebView alloc] initWithFrame:NSMakeRect(0, 0, width, 300) configuration:config];
-        [probe.view loadRequest:[NSURLRequest requestWithURL:[NSURL URLWithString:[NSString stringWithUTF8String:argv[1]]]]];
-        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 10 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{ puts("TIMEOUT"); exit(2); });
+    probe.view = [[WKWebView alloc] initWithFrame:NSMakeRect(0, 0, width, 300)
+                                    configuration:config];
+        // A view in no window counts as hidden, and WebKit then pauses its
+        // timers after a few seconds, stalling the test. Keep it "visible".
+        NSWindow *window = [[NSWindow alloc]
+            initWithContentRect:NSMakeRect(-20000, -20000, width, 300)
+            styleMask:NSWindowStyleMaskBorderless backing:NSBackingStoreBuffered defer:NO];
+        window.contentView = probe.view;
+        [window orderFrontRegardless];
+        SEL occlusion = NSSelectorFromString(@"_setWindowOcclusionDetectionEnabled:");
+        if ([probe.view respondsToSelector:occlusion]) {
+            void (*set)(id, SEL, BOOL) = (void (*)(id, SEL, BOOL))
+                [probe.view methodForSelector:occlusion];
+            set(probe.view, occlusion, NO);
+        }
+        NSURL *url = [NSURL URLWithString:[NSString stringWithUTF8String:argv[1]]];
+        [probe.view loadRequest:[NSURLRequest requestWithURL:url]];
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 10 * NSEC_PER_SEC),
+                       dispatch_get_main_queue(), ^{ puts("TIMEOUT"); exit(2); });
         [NSApp run];
     }
     return 0;
 }
-''')
+""")
     binary = directory / "probe"
     subprocess.run(
-        ["clang", "-fobjc-arc", "-framework", "Cocoa", "-framework", "WebKit",
-         str(source), "-o", str(binary)],
-        check=True, capture_output=True, timeout=30,
+        [
+            "clang",
+            "-fobjc-arc",
+            "-framework",
+            "Cocoa",
+            "-framework",
+            "WebKit",
+            str(source),
+            "-o",
+            str(binary),
+        ],
+        check=True,
+        capture_output=True,
+        timeout=30,
     )
     return binary
 
@@ -82,7 +112,10 @@ async def test_repo_groups_in_narrow_webkit_panel(
             "agent_type": "codex",
         }
         for number, repo, branch in (
-            (1, "repo", "main"), (2, "repo", "worktree"), (3, "repo", "fix"), (4, "other", "main")
+            (1, "repo", "main"),
+            (2, "repo", "worktree"),
+            (3, "repo", "fix"),
+            (4, "other", "main"),
         )
     ]
     server._scan_cache = (time.monotonic(), rows.copy())
@@ -100,11 +133,15 @@ async def test_repo_groups_in_narrow_webkit_panel(
     native_close = AsyncMock(side_effect=close)
     monkeypatch.setattr(iterm2.rpc, "async_close", native_close)
     html = AGENT_MONITOR_HTML.replace(
-        "<script>", """<script>window.name = 'agentsidebar:window:w1';
+        "<script>",
+        """<script>window.name = 'agentsidebar:window:w1';
 window.addEventListener('error', e => window.webkit.messageHandlers.result
   .postMessage('DONE ' + e.message));
-""", 1
-    ).replace("</body>", r'''
+""",
+        1,
+    ).replace(
+        "</body>",
+        r"""
 <script>
 const check = (pass, message) => { if (!pass) throw new Error(message); };
 const card = id => document.querySelector(`.agent[data-session="s-${id}"]`);
@@ -172,7 +209,7 @@ async function waitFor(condition, message) {
   await waitFor(() => groupOf(2), 'create group in middle');
   check(!document.querySelector('.drag-handle, .menu-trigger'), 'no grip or menu buttons');
   check(card(1).nextElementSibling === groupOf(2) && groupOf(2).nextElementSibling === card(3),
-    'a new group takes its card’s position');
+    "a new group takes its card's position");
   startDrag(card(3));
   const placementHeader = groupOf(2).querySelector('.custom-group-header');
   check(drag(placementHeader, 'drop', placementHeader.getBoundingClientRect().top + 1),
@@ -180,7 +217,8 @@ async function waitFor(condition, message) {
   await waitFor(() => card(3).nextElementSibling === groupOf(2), 'reorder beside a group');
   rightClick(card(3));
   choose('Move down');
-  await waitFor(() => groupOf(2).nextElementSibling === card(3), 'restore position below the group');
+  await waitFor(() => groupOf(2).nextElementSibling === card(3),
+    'restore position below the group');
   key(groupOf(2).querySelector('.group-toggle'), 'F10', true);
   choose('Move down');
   await waitFor(() => card(3).nextElementSibling === groupOf(2), 'move down past a loose card');
@@ -191,7 +229,8 @@ async function waitFor(condition, message) {
   const looseTop = card(1).getBoundingClientRect().top + 1;
   check(drag(card(1), 'dragover', looseTop) && drag(card(1), 'drop', looseTop),
     'drop group before a loose card');
-  await waitFor(() => groupOf(2).nextElementSibling === card(1), 'drag reorders against loose card');
+  await waitFor(() => groupOf(2).nextElementSibling === card(1),
+    'drag reorders against loose card');
   groupMenu(groupOf(2));
   choose('Ungroup sessions…');
   choose('Ungroup sessions');
@@ -201,7 +240,9 @@ async function waitFor(condition, message) {
   await waitFor(() => groupOf(1), 'create group');
   check(nameOf(groupOf(1)) === 'Release <review>', 'escape group name');
   check(groupOf(1).closest('.repo-group').dataset.key === '~/projects/repo', 'repo nesting');
-  check(document.documentElement.scrollWidth === 240, 'narrow panel does not overflow');
+  // Compare with the visible width: with scroll bars always shown, it is under 240.
+  check(document.documentElement.scrollWidth <= document.documentElement.clientWidth,
+    'narrow panel does not overflow');
   const first = groupOf(1).dataset.group;
   const rejected = await fetch('/api/groups', {method: 'POST',
     headers: {'Content-Type': 'application/json'},
@@ -311,7 +352,8 @@ async function waitFor(condition, message) {
     body: JSON.stringify({action: 'move', session: 's-3', group: first})});
   choose('Close 1 session');
   const groupStatus = document.getElementById('group-status');
-  await waitFor(() => groupStatus.textContent.includes('Group changed'), 'reject stale confirmation');
+  await waitFor(() => groupStatus.textContent.includes('Group changed'),
+    'reject stale confirmation');
   await waitFor(() => groupOf(3)?.dataset.group === first, 'show updated membership');
   groupMenu(groupOf(2));
   choose('Close group…');
@@ -344,7 +386,8 @@ async function waitFor(condition, message) {
   window.webkit.messageHandlers.result.postMessage('DONE groups worked');
 })().catch(error => window.webkit.messageHandlers.result
   .postMessage('DONE ' + error.message + '\n' + error.stack));
-</script></body>''')
+</script></body>""",
+    )
     app = web.Application()
 
     async def page(_request: web.Request) -> web.Response:
@@ -362,8 +405,11 @@ async function waitFor(condition, message) {
     port = runner.addresses[0][1]
     server.port = port
     process = await asyncio.create_subprocess_exec(
-        str(webkit_probe), f"http://127.0.0.1:{port}/", "240",
-        stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
+        str(webkit_probe),
+        f"http://127.0.0.1:{port}/",
+        "240",
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.PIPE,
     )
     try:
         output, errors = await asyncio.wait_for(process.communicate(), timeout=15)
@@ -390,7 +436,9 @@ async def test_six_panel_streams_do_not_queue_a_card_click(webkit_probe: Path) -
     server._activate_session = AsyncMock()
     html = AGENT_MONITOR_HTML.replace(
         "<script>", "<script>window.name = 'agentsidebar:window:w1';", 1
-    ).replace("</body>", r'''
+    ).replace(
+        "</body>",
+        r"""
 <script>
 const streams = [eventsSource];
 let opened = 0, completed = false;
@@ -416,7 +464,8 @@ for (let i = 1; i < 6; i++) {
   stream.addEventListener('open', ready);
   streams.push(stream);
 }
-</script></body>''')
+</script></body>""",
+    )
     app = web.Application()
 
     async def page(_request: web.Request) -> web.Response:
@@ -434,8 +483,10 @@ for (let i = 1; i < 6; i++) {
     await site.start()
     port = runner.addresses[0][1]
     process = await asyncio.create_subprocess_exec(
-        str(webkit_probe), f"http://127.0.0.1:{port}/",
-        stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
+        str(webkit_probe),
+        f"http://127.0.0.1:{port}/",
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.PIPE,
     )
     try:
         output, errors = await asyncio.wait_for(process.communicate(), timeout=15)
@@ -462,10 +513,12 @@ async def test_webkit_deadline_preserves_cards_and_recovers(webkit_probe: Path, 
     html = AGENT_MONITOR_HTML.replace(
         "}, deadline);", "}, window.testRequestDeadline || deadline);"
     ).replace(
-        "</body>", r'''
+        "</body>",
+        r"""
 <script>
-window.addEventListener('error', e => window.webkit.messageHandlers.result.postMessage('ERROR ' + e.message));
-window.addEventListener('unhandledrejection', e => window.webkit.messageHandlers.result.postMessage('ERROR ' + e.reason));
+const report = text => window.webkit.messageHandlers.result.postMessage(text);
+window.addEventListener('error', e => report('ERROR ' + e.message));
+window.addEventListener('unhandledrejection', e => report('ERROR ' + e.reason));
 const ready = setInterval(async () => {
   if (!document.querySelector('.agent')) return;
   clearInterval(ready);
@@ -488,7 +541,7 @@ const ready = setInterval(async () => {
     ? 'failed recovery' : 'recovered';
   window.webkit.messageHandlers.result.postMessage('DONE ' + recovered);
 }, 10);
-</script></body>'''.replace("STALL", json.dumps(stall)),
+</script></body>""".replace("STALL", json.dumps(stall)),
     )
     app = web.Application()
 
@@ -503,8 +556,10 @@ const ready = setInterval(async () => {
     site = web.TCPSite(runner, "127.0.0.1", 0)
     await site.start()
     process = await asyncio.create_subprocess_exec(
-        str(webkit_probe), f"http://127.0.0.1:{runner.addresses[0][1]}/",
-        stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
+        str(webkit_probe),
+        f"http://127.0.0.1:{runner.addresses[0][1]}/",
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.PIPE,
     )
     try:
         output, errors = await asyncio.wait_for(process.communicate(), 15)

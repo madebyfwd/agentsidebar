@@ -1,4 +1,5 @@
-# Changed for agentsidebar (madebyfwd), 2026-12-02: renamed from iterm-agents to agentsidebar.
+# Changed for agentsidebar (madebyfwd), 2026-12-02: renamed from iterm-agents to agentsidebar;
+# reformatted.
 from __future__ import annotations
 
 from agentsidebar.session_state import AWAITING_USER_STATE, SessionStateTracker
@@ -49,16 +50,10 @@ class TestSessionStateTracker:
     def test_acknowledge_all_clears_every_done_session(self) -> None:
         tracker = SessionStateTracker()
 
-        tracker.apply(
-            [_session("running", session_id="a"), _session("running", session_id="b")]
-        )
-        tracker.apply(
-            [_session("idle", session_id="a"), _session("idle", session_id="b")]
-        )
+        tracker.apply([_session("running", session_id="a"), _session("running", session_id="b")])
+        tracker.apply([_session("idle", session_id="a"), _session("idle", session_id="b")])
         tracker.acknowledge_all()
-        a, b = tracker.apply(
-            [_session("idle", session_id="a"), _session("idle", session_id="b")]
-        )
+        a, b = tracker.apply([_session("idle", session_id="a"), _session("idle", session_id="b")])
 
         assert a["agent_state"] == "idle"
         assert b["agent_state"] == "idle"

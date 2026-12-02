@@ -1,5 +1,5 @@
 # Changed for agentsidebar (madebyfwd), 2026-12-02: renamed from iterm-agents to agentsidebar;
-# added Connect to fwdbuilder, its session details, and Restart.
+# added Connect to fwdbuilder, its session details, and Restart; fixed lint.
 """Web server and iTerm2 integration for the agent monitor."""
 
 from __future__ import annotations
@@ -9,6 +9,7 @@ import contextlib
 import json
 import os
 import re
+import subprocess
 import time
 import weakref
 from collections.abc import Callable, Coroutine
@@ -28,7 +29,7 @@ import iterm2.session
 import iterm2.tool
 from aiohttp import web
 
-from agentsidebar import restart
+from agentsidebar import restart, restoration
 from agentsidebar.detector import detect_agents
 from agentsidebar.fwdbuilder import FwdbuilderConnection, normalize_remote
 from agentsidebar.git_info import get_git_info
@@ -154,6 +155,9 @@ class AgentMonitorServer:
         self._restarting: set[str] = set()
         # Section keys in the person's order; empty means fwdbuilder's order.
         self._section_order: list[str] = []
+        # The "tabs won't come back" check: read-only, cached briefly.
+        self._restoration_path = restoration.settings_path()
+        self._restoration: tuple[float, bool, str, str] = (0.0, True, "", "")
         self._panel_health: weakref.WeakKeyDictionary[web.StreamResponse, dict[str, Any]] = (
             weakref.WeakKeyDictionary()
         )
@@ -185,6 +189,8 @@ class AgentMonitorServer:
         app.router.add_post("/api/fwdbuilder", self._handle_fwdbuilder_action)
         app.router.add_post("/api/restart", self._handle_restart)
         app.router.add_post("/api/sections", self._handle_sections)
+        app.router.add_get("/api/restoration", self._handle_restoration_state)
+        app.router.add_post("/api/restoration", self._handle_restoration_action)
 
         runner = web.AppRunner(app)
         self._runner = runner
@@ -774,8 +780,18 @@ class AgentMonitorServer:
                 waiting.add(row["id"])
             row["fwd"] = {
                 key: session[key]
-                for key in ("status", "statusAt", "appId", "name", "workingOn", "item",
-                            "remote", "remoteUrl", "pluginOutdated", "claudeSessionId")
+                for key in (
+                    "status",
+                    "statusAt",
+                    "appId",
+                    "name",
+                    "workingOn",
+                    "item",
+                    "remote",
+                    "remoteUrl",
+                    "pluginOutdated",
+                    "claudeSessionId",
+                )
             }
         return waiting
 
@@ -824,8 +840,12 @@ class AgentMonitorServer:
             if app_id is not None:
                 app = apps[app_id]
                 key = f"app:{app_id}"
-                section = {"key": key, "name": app["name"] or "App", "url": app["url"],
-                           "multiRepo": len(app["repos"]) > 1}
+                section = {
+                    "key": key,
+                    "name": app["name"] or "App",
+                    "url": app["url"],
+                    "multiRepo": len(app["repos"]) > 1,
+                }
             else:
                 key = row.get("root_repo", "")
                 name = row.get("repo") or key.split("/")[-1] or key if key else "(no repo)"
@@ -866,7 +886,8 @@ class AgentMonitorServer:
             # A group sorts by its most pressing, most recent member.
             latest = {
                 key: max(((r.get("fwd") or {}).get("statusAt") or "") for r in by_key.get(key, []))
-                if by_key.get(key) else ""
+                if by_key.get(key)
+                else ""
                 for key in items
             }
             tiers = {key: min((tier(r) for r in by_key.get(key, [])), default=2) for key in items}
@@ -901,6 +922,45 @@ class AgentMonitorServer:
         self._spawn_detached(self._broadcast_sse("sessions-changed"))
         return web.Response(status=204)
 
+    async def _restoration_state(self) -> dict[str, Any]:
+        checked_at, comes_back, reason, fix = self._restoration
+        # Cached briefly so several panels opening together read the settings once.
+        if time.monotonic() - checked_at > 5 or not checked_at:
+            comes_back, reason, fix = await asyncio.to_thread(restoration.tabs_come_back)
+            self._restoration = (time.monotonic(), comes_back, reason, fix)
+        hidden = await asyncio.to_thread(restoration.load_hidden, self._restoration_path)
+        return {"tabsComeBack": comes_back, "reason": reason, "fix": fix, "hidden": hidden}
+
+    async def _handle_restoration_state(self, request: web.Request) -> web.Response:
+        """Whether iTerm2 will reopen its tabs after it quits (docs/connect-design.md)."""
+        return web.json_response(await self._restoration_state())
+
+    async def _handle_restoration_action(self, request: web.Request) -> web.Response:
+        """Open Desktop & Dock settings, or hide the note. Never changes a setting."""
+        if request.headers.get("Origin") != self.url.rstrip("/"):
+            raise web.HTTPForbidden(text="Requests must come from Agent Sidebar")
+        if request.content_type != "application/json":
+            raise web.HTTPUnsupportedMediaType()
+        try:
+            data = await request.json()
+        except ValueError as error:
+            raise web.HTTPBadRequest(text="Invalid JSON") from error
+        action = data.get("action") if isinstance(data, dict) else None
+        if action == "open-settings":
+            await asyncio.to_thread(
+                subprocess.run,
+                ["/usr/bin/open", restoration.DESKTOP_AND_DOCK],
+                check=False,
+                timeout=10,
+            )
+            # Check again soon after the person changes the setting.
+            self._restoration = (0.0, *self._restoration[1:])
+        elif action == "hide":
+            await asyncio.to_thread(restoration.save_hidden, self._restoration_path)
+        else:
+            raise web.HTTPBadRequest(text="Unknown action")
+        return web.json_response(await self._restoration_state())
+
     async def _handle_restart(self, request: web.Request) -> web.Response:
         """Restart Claude Code sessions the person clicked (D-034 and its amendment)."""
         # Only the panel itself, and only on a click there: nothing else can make us type.
@@ -933,9 +993,7 @@ class AgentMonitorServer:
         session = self._sessions_by_id.get(pane_id)
         if row is None or session is None or row.get("agent_type") != AgentType.CLAUDE.value:
             return refuse("This tab no longer runs Claude Code.")
-        match = next(
-            (s for s in self.fwdbuilder.sessions() if s["pane"] == pane_id.upper()), None
-        )
+        match = next((s for s in self.fwdbuilder.sessions() if s["pane"] == pane_id.upper()), None)
         if match is None:
             return refuse("fwdbuilder doesn't know this session right now.")
         if match["status"] != "idle":
@@ -989,12 +1047,14 @@ class AgentMonitorServer:
                 url = session["remoteUrl"]
             else:
                 url = (app or {}).get("url") or home
-            result.append({
-                "name": session["name"] or session["workingOn"] or "Claude Code session",
-                "app": (app or {}).get("name", ""),
-                "status": session["status"],
-                "url": url,
-            })
+            result.append(
+                {
+                    "name": session["name"] or session["workingOn"] or "Claude Code session",
+                    "app": (app or {}).get("name", ""),
+                    "status": session["status"],
+                    "url": url,
+                }
+            )
         return result
 
     def _fwdbuilder_state(self) -> dict[str, Any]:
@@ -1508,9 +1568,10 @@ class AgentMonitorServer:
             ids = data.get("sessions", [session_id])
             if not isinstance(ids, list) or not ids or not all(isinstance(i, str) for i in ids):
                 raise web.HTTPBadRequest(text="Expected session IDs")
-            rows = [next((r for r in self._scan_cache[1] if r["id"] == i), None) for i in ids]
-            if None in rows:
+            by_id = {r["id"]: r for r in self._scan_cache[1]}
+            if not all(i in by_id for i in ids):
                 raise web.HTTPNotFound(text="Session is no longer available")
+            rows = [by_id[i] for i in ids]
             row = rows[0]
             repo = row.get("root_repo", "")
             if any(r.get("root_repo", "") != repo for r in rows):
@@ -1593,7 +1654,10 @@ class AgentMonitorServer:
         """Upgrade an idle session while its live-turn hint is on screen."""
         text = await self._screen_text(session)
         if text is None and agent_type in (
-            AgentType.AGY, AgentType.CLAUDE, AgentType.CODEX, AgentType.QODERCN
+            AgentType.AGY,
+            AgentType.CLAUDE,
+            AgentType.CODEX,
+            AgentType.QODERCN,
         ):
             return AgentState.UNKNOWN.value
         if text is not None and screen_shows_active_turn(agent_type, text):
