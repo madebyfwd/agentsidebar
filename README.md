@@ -14,8 +14,9 @@
 - **一键跳转**：点击会话，聚焦对应终端窗格
 - **按仓库分组**：worktree 归入主仓库，还可创建带名称和颜色的自定义分组
 - **搜索**：按会话、仓库、分组、分支或智能体查找
+- **可与 [fwdbuilder](https://fwdbuilder.com) 配合使用**（可选）：按应用分组会话并显示 fwdbuilder 的状态，见下文“可选：连接 fwdbuilder”
 
-所有数据都留在你的 Mac 上：监控程序读取本地进程、Git 仓库和 iTerm2 中可见的终端文本，面板服务只监听 `127.0.0.1`。
+所有数据都留在你的 Mac 上：监控程序读取本地进程、Git 仓库和 iTerm2 中可见的终端文本，面板服务只监听 `127.0.0.1`。连接 fwdbuilder 是可选的，并且只下载数据（见下文）。
 
 ## 安装
 
@@ -46,6 +47,20 @@ curl -fsSL https://raw.githubusercontent.com/madebyfwd/agentsidebar/main/install
 - 右键分组标题：改名、换颜色、解散分组（保留会话），或在确认后关闭组内所有会话
 - 按住 `Cmd`、`Ctrl` 或 `Shift` 点击可多选，`Esc` 取消
 - `Cmd+Shift+M` 打开当前窗口的面板并聚焦搜索框；`↑` / `↓` 选择，`Enter` 跳转
+
+## 可选：连接 fwdbuilder
+
+> 即将推出：正在开发中。
+
+agentsidebar 可以完全独立使用。如果你在用 [fwdbuilder](https://fwdbuilder.com)，连接后可以：
+
+- 按 fwdbuilder 空间里的应用为会话分组；
+- 为 Claude Code 会话显示 fwdbuilder 的状态：等待你确认、轮到你、正在做什么、对应的路线图条目，以及 Remote Control 是否开启（需要在 Claude Code 中安装 fwdbuilder 插件）；
+- 点击应用标题，打开它在 fwdbuilder.com 上的页面。
+
+连接方法：点击面板底部的 **Connect to fwdbuilder**，浏览器会打开 fwdbuilder 页面，批准这台 Mac 即可。侧边栏会获得自己的只读密钥：只能读取你的应用和会话，不能做任何修改。它会出现在 fwdbuilder 设置里的已连接 Mac 列表中，可以随时断开。不用 fwdbuilder？可以在面板中隐藏这个链接。
+
+侧边栏只从 fwdbuilder 下载数据。终端文本、进程和对话记录始终留在你的 Mac 上。
 
 ## 更新与卸载
 

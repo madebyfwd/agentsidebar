@@ -30,10 +30,13 @@ working and which just finished, then click through to that pane.
 - **Repo grouping** — worktrees share their main repo's section. Create named, colored groups inside it.
 - **Click to jump** — focus a session's terminal pane.
 - **Search** — find sessions by name, repo, group, branch, or agent.
+- **Works with [fwdbuilder](https://fwdbuilder.com)** — optional: group sessions
+  by app and see fwdbuilder's status. See [Optional: connect to fwdbuilder](#optional-connect-to-fwdbuilder).
 
 Everything stays on your Mac. The monitor reads local processes, git
 repositories, and the visible text of your iTerm2 sessions; it serves the panel
-only on `127.0.0.1` and sends nothing over the network.
+only on `127.0.0.1` and sends nothing over the network. Connecting to
+fwdbuilder is optional and only downloads (see below).
 
 ## Requirements
 
@@ -256,6 +259,28 @@ uses uv.
 With the panel focused, use `↑` / `↓` to select a session and `Enter` to jump
 to its pane. `Shift+F10` opens the action menu for the selected session or
 focused group header. `Escape` closes a menu or returns to search.
+
+## Optional: connect to fwdbuilder
+
+> Coming soon: this is being built now.
+
+agentsidebar works fully on its own. If you use [fwdbuilder](https://fwdbuilder.com),
+you can connect the sidebar to it to:
+
+- group sessions by app, using the apps in your fwdbuilder space;
+- show fwdbuilder's status for Claude Code sessions: waiting for your OK, your
+  turn, what it's working on, its roadmap item, and Remote Control on or off
+  (this needs the fwdbuilder plugin in Claude Code);
+- open an app's page on fwdbuilder.com from its heading.
+
+To connect, click **Connect to fwdbuilder** at the bottom of the panel. A
+fwdbuilder page opens in your browser so you can approve this Mac. The sidebar
+gets its own read-only key: it can read your apps and sessions but cannot change
+anything. It is listed with your connected Macs in fwdbuilder's settings, where
+you can disconnect it. Don't use fwdbuilder? Hide the link from the panel.
+
+The sidebar only downloads from fwdbuilder. Screen text, processes, and
+transcripts never leave your Mac.
 
 ## Troubleshooting
 
