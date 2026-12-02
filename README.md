@@ -1,4 +1,5 @@
-<!-- Changed for agentsidebar (madebyfwd), 2026-12-02: renamed from iterm-agents to agentsidebar. -->
+<!-- Changed for agentsidebar (madebyfwd), 2026-12-02: renamed from iterm-agents to agentsidebar;
+     added the fwdbuilder sections. -->
 
 # agentsidebar
 
@@ -61,6 +62,17 @@ agentsidebar 可以完全独立使用。如果你在用 [fwdbuilder](https://fwd
 连接方法：点击面板底部的 **Connect to fwdbuilder**，浏览器会打开 fwdbuilder 页面，批准这台 Mac 即可。侧边栏会获得自己的只读密钥：只能读取你的应用和会话，不能做任何修改。它会出现在 fwdbuilder 设置里的已连接 Mac 列表中，可以随时断开。不用 fwdbuilder？可以在面板中隐藏这个链接。
 
 侧边栏只从 fwdbuilder 下载数据。终端文本、进程和对话记录始终留在你的 Mac 上。
+
+### Agent Sidebar 会在终端中输入什么
+
+只有在连接了 fwdbuilder，并且你点击了 **Restart session**（会话卡片的右键菜单）、卡片上的 “update” 标记，或 **Restart N sessions for the update** 时，侧边栏才会在该标签页中输入以下两行，且仅此两行：
+
+```
+/exit
+claude --resume <会话的 id>
+```
+
+输入之前，它会当场检查该标签页：Claude Code 必须停在空的输入框。如果它正在工作、有问题等你回答，或输入框里已有文字，就什么都不输入，并在面板中说明原因。第二行只在 shell 提示符重新出现后才输入（依靠 iTerm2 的 Shell Integration）；如果 15 秒内没有出现，就不再输入任何内容。fwdbuilder 无法让侧边栏输入任何东西；第一次重启时会先显示将要输入的确切文本。
 
 ## 更新与卸载
 

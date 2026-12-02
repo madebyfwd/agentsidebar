@@ -1,4 +1,5 @@
-# Changed for agentsidebar (madebyfwd), 2026-12-02: renamed from iterm-agents to agentsidebar.
+# Changed for agentsidebar (madebyfwd), 2026-12-02: renamed from iterm-agents to agentsidebar;
+# added fwdbuilder's details to SessionRow.
 """Shared agent, process, Git, and session payload types.
 
 This module has no OS or iTerm2 dependencies so signal parsers and display
@@ -9,7 +10,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import Enum
-from typing import TypedDict
+from typing import Any, TypedDict
 
 
 class AgentType(Enum):
@@ -95,3 +96,5 @@ class SessionRow(_SessionMetadata, total=False):
     group: SessionGroup
     sidebar_position: int
     group_position: int
+    # fwdbuilder's details for a Claude Code pane it knows (docs/connect-design.md).
+    fwd: dict[str, Any]

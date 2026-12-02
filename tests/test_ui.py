@@ -1,5 +1,5 @@
 # Changed for agentsidebar (madebyfwd), 2026-12-02: renamed from iterm-agents to agentsidebar;
-# added Connect to fwdbuilder.
+# added Connect to fwdbuilder, its session details, and Restart.
 """Exercise the embedded panel script without adding a browser dependency."""
 
 import json
@@ -785,5 +785,80 @@ console.log('DONE fwdbuilder line');
         check=False,
     )
     assert result.returncode == 0 and result.stdout.strip() == "DONE fwdbuilder line", (
+        result.stdout + result.stderr
+    )
+
+
+def test_card_shows_fwdbuilder_details_and_escapes_them() -> None:
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("Node.js is needed to exercise the panel JavaScript")
+    script = AGENT_MONITOR_HTML.split("<script>", 1)[1].split("</script>", 1)[0]
+    result = subprocess.run(
+        [node, "-e", r"""
+const assert = require('node:assert/strict');
+const vm = require('node:vm');
+const script = JSON.parse(require('node:fs').readFileSync(0, 'utf8'));
+const escape = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+function element() {
+  return {
+    children: [], dataset: {}, style: {setProperty() {}}, value: '', className: '',
+    set textContent(s) { this.innerHTML = escape(s); },
+    appendChild(c) { this.children.push(c); return c; }, replaceChildren() {},
+    addEventListener() {}, setAttribute() {}, focus() {}, select() {},
+  };
+}
+const elements = new Map();
+const document = {
+  styleSheets: [], hasFocus: () => false, addEventListener() {},
+  querySelectorAll: () => [], querySelector: () => null, createElement: element,
+  getElementById(id) {
+    if (!elements.has(id)) elements.set(id, element());
+    return elements.get(id);
+  },
+};
+const context = vm.createContext({
+  document, Date, AbortController, clearTimeout() {}, setInterval() {}, setTimeout() {},
+  window: {name: '', location: {protocol: 'http:', host: 'panel'}, addEventListener() {}},
+  WebSocket: class { close() {} }, fetch: () => new Promise(() => {}),
+});
+vm.runInContext(script, context);
+const card = vm.runInContext(`renderCard(${JSON.stringify({
+  id: 'p1', agent_type: 'claude', agent_state: 'waiting', name: 'zsh', path: '/p',
+  branch: 'main', fwd: {
+    status: 'waiting', name: 'Fix <b>login</b>', workingOn: 'Reading "auth.ts"',
+    item: {title: 'Sidebar Connect', url: 'https://app.fwdbuilder.com/i/1?a=1&b="x"'},
+    remote: 'on', remoteUrl: 'https://claude.ai/code/session_abc', pluginOutdated: false,
+  },
+})})`, context);
+assert.match(card, /class="agent waiting/);
+assert.match(card, /needs OK/);
+assert.match(card, /Fix &lt;b&gt;login&lt;\/b&gt;/);
+assert.ok(!card.includes('<b>login'), 'fwdbuilder text is escaped');
+assert.match(card, /Reading "auth.ts"/);
+assert.match(card, /data-open-url="https:\/\/app.fwdbuilder.com\/i\/1\?a=1&amp;b=&quot;x&quot;"/);
+assert.match(card, /class="fwd-rc" data-open-url="https:\/\/claude.ai\/code\/session_abc"/);
+const plain = vm.runInContext(`renderCard(${JSON.stringify({
+  id: 'p2', agent_type: 'codex', agent_state: 'running', name: 'zsh', path: '/p', branch: '',
+})})`, context);
+assert.ok(!plain.includes('fwd-'), 'cards without fwdbuilder data are unchanged');
+const fwdIdle = {status: 'idle', name: 'x', workingOn: '', item: null, remote: 'off',
+  remoteUrl: null, claudeSessionId: 'abc-1', pluginOutdated: true};
+const card3 = s => vm.runInContext(`renderCard(${JSON.stringify(s)})`, context);
+assert.match(card3({id: 'p3', agent_type: 'claude', agent_state: 'idle', path: '/p', fwd: fwdIdle}),
+  /class="fwd-update" data-restart="p3"/);
+assert.ok(!card3({id: 'p4', agent_type: 'claude', agent_state: 'running', path: '/p',
+  fwd: {...fwdIdle, status: 'running'}}).includes('fwd-update'), 'no update mark while running');
+assert.ok(!card3({id: 'p5', agent_type: 'claude', agent_state: 'idle', path: '/p',
+  fwd: {...fwdIdle, pluginOutdated: false}}).includes('fwd-update'), 'only outdated sessions');
+console.log('DONE fwdbuilder card');
+"""],
+        input=json.dumps(script),
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+    assert result.returncode == 0 and result.stdout.strip() == "DONE fwdbuilder card", (
         result.stdout + result.stderr
     )

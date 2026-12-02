@@ -1,5 +1,5 @@
 # Changed for agentsidebar (madebyfwd), 2026-12-02: renamed from iterm-agents to agentsidebar;
-# added Connect to fwdbuilder.
+# added Connect to fwdbuilder, its session details, and Restart.
 """Web server and iTerm2 integration for the agent monitor."""
 
 from __future__ import annotations
@@ -22,11 +22,13 @@ import iterm2.connection
 import iterm2.focus
 import iterm2.keyboard
 import iterm2.mainmenu
+import iterm2.prompt
 import iterm2.rpc
 import iterm2.session
 import iterm2.tool
 from aiohttp import web
 
+from agentsidebar import restart
 from agentsidebar.detector import detect_agents
 from agentsidebar.fwdbuilder import FwdbuilderConnection
 from agentsidebar.git_info import get_git_info
@@ -101,6 +103,8 @@ class AgentMonitorServer:
         self.port = port
         # Optional; touches neither disk nor network until start() or a panel action.
         self.fwdbuilder = fwdbuilder or FwdbuilderConnection(on_change=self._fwdbuilder_changed)
+        # Poll fwdbuilder only while at least one panel is open.
+        self.fwdbuilder.wanted = lambda: bool(self._sse_clients)
         # SSE and WebSocket panels share routing and window ownership.
         self._sse_clients: weakref.WeakSet[web.StreamResponse] = weakref.WeakSet()
         self._sse_window_ids: weakref.WeakKeyDictionary[web.StreamResponse, str] = (
@@ -147,6 +151,7 @@ class AgentMonitorServer:
         self._monitor_states: dict[str, str] = {}
         self._health_task: asyncio.Task[None] | None = None
         self._fwdbuilder_task: asyncio.Task[None] | None = None
+        self._restarting: set[str] = set()
         self._panel_health: weakref.WeakKeyDictionary[web.StreamResponse, dict[str, Any]] = (
             weakref.WeakKeyDictionary()
         )
@@ -176,6 +181,7 @@ class AgentMonitorServer:
         app.router.add_get("/api/diagnostics", self._handle_diagnostics)
         app.router.add_get("/api/fwdbuilder", self._handle_fwdbuilder_state)
         app.router.add_post("/api/fwdbuilder", self._handle_fwdbuilder_action)
+        app.router.add_post("/api/restart", self._handle_restart)
 
         runner = web.AppRunner(app)
         self._runner = runner
@@ -746,12 +752,135 @@ class AgentMonitorServer:
             text=AGENT_MONITOR_HTML, content_type="text/html", headers={"Cache-Control": "no-store"}
         )
 
+    def _apply_fwdbuilder(self, rows: list[SessionRow]) -> set[str]:
+        """Put fwdbuilder's status and details on the Claude Code panes it knows.
+
+        Returns the panes waiting for an OK. Panes it doesn't know, and every
+        pane while its data is stale, keep the sidebar's own detection.
+        """
+        by_pane = {s["pane"]: s for s in self.fwdbuilder.sessions() if s["pane"]}
+        waiting: set[str] = set()
+        for row in rows:
+            session = by_pane.get(str(row["id"]).upper())
+            if session is None or row.get("agent_type") != AgentType.CLAUDE.value:
+                continue
+            status = session["status"]
+            if status in ("running", "waiting", "idle"):
+                row["agent_state"] = "idle" if status == "idle" else "running"
+            if status == "waiting":
+                waiting.add(row["id"])
+            row["fwd"] = {
+                key: session[key]
+                for key in ("status", "name", "workingOn", "item", "remote", "remoteUrl",
+                            "pluginOutdated", "claudeSessionId")
+            }
+        return waiting
+
+    async def _handle_restart(self, request: web.Request) -> web.Response:
+        """Restart Claude Code sessions the person clicked (D-034 and its amendment)."""
+        # Only the panel itself, and only on a click there: nothing else can make us type.
+        if request.headers.get("Origin") != self.url.rstrip("/"):
+            raise web.HTTPForbidden(text="Requests must come from Agent Sidebar")
+        if request.content_type != "application/json":
+            raise web.HTTPUnsupportedMediaType()
+        try:
+            data = await request.json()
+        except ValueError as error:
+            raise web.HTTPBadRequest(text="Invalid JSON") from error
+        ids = data.get("sessions") if isinstance(data, dict) else None
+        if not isinstance(ids, list) or not 1 <= len(ids) <= 50:
+            raise web.HTTPBadRequest(text="Expected 1 to 50 session ids")
+        if not all(isinstance(i, str) for i in ids):
+            raise web.HTTPBadRequest(text="Expected session ids")
+        results = await asyncio.gather(*(self._restart_one(i) for i in dict.fromkeys(ids)))
+        self._spawn_detached(self._broadcast_sse("sessions-changed"))
+        return web.json_response({"results": results})
+
+    async def _restart_one(self, pane_id: str) -> dict[str, Any]:
+        """Check everything at the moment of the click, then type exactly two lines."""
+
+        def refuse(message: str) -> dict[str, Any]:
+            return {"session": pane_id, "ok": False, "message": message}
+
+        if pane_id in self._restarting:
+            return refuse("Already restarting.")
+        row = next((r for r in self._scan_cache[1] if r["id"] == pane_id), None)
+        session = self._sessions_by_id.get(pane_id)
+        if row is None or session is None or row.get("agent_type") != AgentType.CLAUDE.value:
+            return refuse("This tab no longer runs Claude Code.")
+        match = next(
+            (s for s in self.fwdbuilder.sessions() if s["pane"] == pane_id.upper()), None
+        )
+        if match is None:
+            return refuse("fwdbuilder doesn't know this session right now.")
+        if match["status"] != "idle":
+            return refuse("Restart only works on your turn.")
+        claude_id = match["claudeSessionId"]
+        if not isinstance(claude_id, str) or not restart.CLAUDE_SESSION_ID.fullmatch(claude_id):
+            return refuse("fwdbuilder has no usable session id for it.")
+        if not await asyncio.to_thread(restart.transcript_exists, claude_id):
+            return refuse("This session's transcript isn't on this Mac.")
+        screen = await self._screen_text(session)
+        state = restart.claude_composer(screen or "")
+        if state != "ready":
+            return refuse(restart.REFUSALS[state])
+
+        self._restarting.add(pane_id)
+        try:
+            # Watch for the shell prompt before typing, so its arrival can't be missed.
+            async with iterm2.prompt.PromptMonitor(
+                self.connection, pane_id, modes=[iterm2.prompt.PromptMonitor.Mode.PROMPT]
+            ) as prompts:
+                await session.async_send_text(restart.EXIT_LINE)
+                # Separate Enter, so Claude reads a key press, not pasted text.
+                await asyncio.sleep(0.3)
+                await session.async_send_text("\r")
+                try:
+                    await asyncio.wait_for(prompts.async_get(), restart.PROMPT_TIMEOUT_SECONDS)
+                except asyncio.TimeoutError:
+                    return refuse(
+                        "Claude didn't exit within 15 seconds. Nothing else was typed; "
+                        "check the tab."
+                    )
+            await session.async_send_text(restart.resume_line(claude_id) + "\r")
+        except Exception as error:
+            print(f"agentsidebar: restart failed ({type(error).__name__})")
+            return refuse("iTerm2 didn't accept the typing; check the tab.")
+        finally:
+            self._restarting.discard(pane_id)
+        return {"session": pane_id, "ok": True, "message": "Restarted."}
+
+    def _elsewhere(self) -> list[dict[str, Any]]:
+        """The person's sessions with no pane in this Mac's iTerm2 (docs/connect-design.md)."""
+        panes = {str(row["id"]).upper() for row in self._scan_cache[1]}
+        apps = self.fwdbuilder.apps()
+        home = self.fwdbuilder.url + "/"
+        result = []
+        for session in self.fwdbuilder.sessions():
+            if session["status"] == "ended" or (session["pane"] and session["pane"] in panes):
+                continue
+            app = apps.get(session["appId"] or "")
+            if session["remote"] == "on" and session["remoteUrl"]:
+                url = session["remoteUrl"]
+            else:
+                url = (app or {}).get("url") or home
+            result.append({
+                "name": session["name"] or session["workingOn"] or "Claude Code session",
+                "app": (app or {}).get("name", ""),
+                "status": session["status"],
+                "url": url,
+            })
+        return result
+
+    def _fwdbuilder_state(self) -> dict[str, Any]:
+        return {**self.fwdbuilder.public_state(), "elsewhere": self._elsewhere()}
+
     async def _fwdbuilder_changed(self) -> None:
-        await self._broadcast_sse("fwdbuilder-changed", self.fwdbuilder.public_state())
+        await self._broadcast_sse("fwdbuilder-changed", self._fwdbuilder_state())
 
     async def _handle_fwdbuilder_state(self, request: web.Request) -> web.Response:
-        """The bottom line's state: never the key."""
-        return web.json_response(self.fwdbuilder.public_state())
+        """The bottom line's state and the Elsewhere list: never the key."""
+        return web.json_response(self._fwdbuilder_state())
 
     async def _handle_fwdbuilder_action(self, request: web.Request) -> web.Response:
         """Connect, cancel, disconnect, hide, show or open; only from the panel itself."""
@@ -766,6 +895,10 @@ class AgentMonitorServer:
             raise web.HTTPBadRequest(text="Invalid JSON") from error
         action = data.get("action") if isinstance(data, dict) else None
         connection = self.fwdbuilder
+        if action == "open-url":
+            if not await connection.open_url(data.get("url")):
+                raise web.HTTPBadRequest(text="Only fwdbuilder and claude.ai links open")
+            return web.json_response(self._fwdbuilder_state())
         actions: dict[str, Callable[[], Coroutine[Any, Any, None]]] = {
             "connect": connection.connect,
             "cancel": connection.cancel,
@@ -773,11 +906,12 @@ class AgentMonitorServer:
             "hide": lambda: connection.set_hidden(True),
             "show": lambda: connection.set_hidden(False),
             "open": connection.open_home,
+            "restart-notice-seen": connection.restart_notice_seen,
         }
         if not isinstance(action, str) or action not in actions:
             raise web.HTTPBadRequest(text="Unknown action")
         await actions[action]()
-        return web.json_response(connection.public_state())
+        return web.json_response(self._fwdbuilder_state())
 
     async def _handle_diagnostics(self, request: web.Request) -> web.Response:
         """Local transport counts, without session names or terminal content."""
@@ -871,9 +1005,13 @@ class AgentMonitorServer:
     ) -> web.Response:
         """Decorate a completed snapshot without advancing cached observations."""
         timestamp, raw = self._scan_cache
-        sessions = self._session_state.apply(
-            [s.copy() for s in raw], fresh=fresh, observed_at=timestamp
-        )
+        copies = [s.copy() for s in raw]
+        waiting = self._apply_fwdbuilder(copies)
+        sessions = self._session_state.apply(copies, fresh=fresh, observed_at=timestamp)
+        for row in sessions:
+            # Shown as "needs OK"; the tracker saw it as running, so it never marks done.
+            if row["id"] in waiting and row.get("agent_state") == "running":
+                row["agent_state"] = "waiting"
         window_id = request.query.get("window", "") if request is not None else ""
         focused_id = self._focused_by_window.get(window_id)
         sidebar_items = self._sidebar_order()

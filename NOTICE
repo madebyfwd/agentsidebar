@@ -19,6 +19,9 @@ Changes in agentsidebar (madebyfwd):
   upstream promo image was removed.
 - 2026-12-02: Added the optional "Connect to fwdbuilder" (src/agentsidebar/fwdbuilder.py
   and the panel's bottom line), per docs/connect-design.md.
+- 2026-12-02: Added fwdbuilder's details on Claude Code cards, the Elsewhere
+  line, and Restart (src/agentsidebar/restart.py): on the person's click only,
+  types `/exit` then `claude --resume <id>` into an idle Claude Code tab.
 
 Each file changed in agentsidebar carries a note at its top saying so, with
 the date of the change, as section 2(a) of the GPL asks.

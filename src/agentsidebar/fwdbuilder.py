@@ -14,6 +14,7 @@ import contextlib
 import json
 import os
 import platform
+import re
 import subprocess
 import time
 from collections.abc import Awaitable, Callable
@@ -31,6 +32,84 @@ DEFAULT_URL = "https://app.fwdbuilder.com"
 URL_ENV = "AGENTSIDEBAR_FWDBUILDER_URL"
 
 State = Literal["not_connected", "connecting", "connected", "disconnected"]
+
+SESSIONS_PATH = "/api/sidebar/sessions"
+APPS_PATH = "/api/sidebar/apps"
+STATUSES = ("running", "waiting", "idle", "ended")
+# The one value from fwdbuilder that Restart may type (D-034): checked again here.
+CLAUDE_SESSION_ID = re.compile(r"[A-Za-z0-9-]{1,64}")
+PANE_ID = re.compile(r"[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}")
+
+
+def _text(value: object, limit: int) -> str:
+    return value.strip()[:limit] if isinstance(value, str) else ""
+
+
+def _https(value: object) -> str | None:
+    if not isinstance(value, str) or len(value) > 2000:
+        return None
+    parts = urlsplit(value)
+    return value if parts.scheme == "https" and parts.hostname else None
+
+
+def parse_sessions(data: object) -> list[dict[str, Any]]:
+    """fwdbuilder's /api/sidebar/sessions, keeping only well-formed values."""
+    items = data.get("sessions") if isinstance(data, dict) else None
+    sessions: list[dict[str, Any]] = []
+    for raw in items[:500] if isinstance(items, list) else []:
+        if not isinstance(raw, dict) or raw.get("status") not in STATUSES:
+            continue
+        pane = raw.get("itermSessionId")
+        claude = raw.get("claudeSessionId")
+        item = raw.get("item")
+        link = None
+        if isinstance(item, dict) and _text(item.get("title"), 120):
+            link = {"title": _text(item.get("title"), 120), "url": _https(item.get("url"))}
+        sessions.append(
+            {
+                "id": _text(raw.get("id"), 64),
+                "pane": pane.upper() if isinstance(pane, str) and PANE_ID.fullmatch(pane) else None,
+                "appId": _text(raw.get("appId"), 64) or None,
+                "status": raw["status"],
+                "name": _text(raw.get("name"), 80),
+                "workingOn": _text(raw.get("workingOn"), 80),
+                "branch": _text(raw.get("branch"), 200),
+                "item": link,
+                "remote": raw.get("remote") if raw.get("remote") in ("on", "off") else None,
+                "remoteUrl": _https(raw.get("remoteUrl")),
+                "claudeSessionId": claude
+                if isinstance(claude, str) and CLAUDE_SESSION_ID.fullmatch(claude)
+                else None,
+                "pluginOutdated": raw.get("pluginOutdated") is True,
+            }
+        )
+    return sessions
+
+
+def parse_apps(data: object) -> dict[str, dict[str, Any]]:
+    """fwdbuilder's /api/sidebar/apps by id: name, page and home order."""
+    items = data.get("apps") if isinstance(data, dict) else None
+    apps: dict[str, dict[str, Any]] = {}
+    for raw in items[:500] if isinstance(items, list) else []:
+        if not isinstance(raw, dict) or not _text(raw.get("id"), 64):
+            continue
+        order = raw.get("order")
+        apps[_text(raw["id"], 64)] = {
+            "name": _text(raw.get("name"), 80),
+            "url": _https(raw.get("url")),
+            "order": order if isinstance(order, int) and not isinstance(order, bool) else 10_000,
+        }
+    return apps
+
+
+class _KeyRemoved(Exception):
+    """fwdbuilder answered 401: the key was removed there."""
+
+
+class _RetryLater(Exception):
+    def __init__(self, seconds: float) -> None:
+        super().__init__(seconds)
+        self.seconds = seconds
 
 
 def config_path() -> Path:
@@ -93,6 +172,7 @@ class Stored:
     key: str | None = None
     space_name: str = ""
     hidden: bool = False
+    restart_notice_seen: bool = False
 
 
 def load_stored(path: Path, url: str) -> Stored:
@@ -104,12 +184,17 @@ def load_stored(path: Path, url: str) -> Stored:
     if not isinstance(data, dict):
         return Stored(url=url)
     hidden = data.get("hidden") is True
+    seen = data.get("restartNoticeSeen") is True
     key = data.get("key")
     if data.get("url") != url or not isinstance(key, str) or not key:
-        return Stored(url=url, hidden=hidden)
+        return Stored(url=url, hidden=hidden, restart_notice_seen=seen)
     space = data.get("spaceName")
     return Stored(
-        url=url, key=key, space_name=space if isinstance(space, str) else "", hidden=hidden
+        url=url,
+        key=key,
+        space_name=space if isinstance(space, str) else "",
+        hidden=hidden,
+        restart_notice_seen=seen,
     )
 
 
@@ -117,7 +202,11 @@ def save_stored(path: Path, stored: Stored) -> None:
     """Write atomically: file 0600 in a 0700 folder."""
     path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     os.chmod(path.parent, 0o700)
-    data: dict[str, Any] = {"url": stored.url, "hidden": stored.hidden}
+    data: dict[str, Any] = {
+        "url": stored.url,
+        "hidden": stored.hidden,
+        "restartNoticeSeen": stored.restart_notice_seen,
+    }
     if stored.key:
         data.update(key=stored.key, spaceName=stored.space_name)
     temporary = path.with_suffix(".tmp")
@@ -139,6 +228,9 @@ class FwdbuilderConnection:
     POLL_SECONDS = 2.0
     CHECK_SECONDS = 300.0
     TIMEOUT_SECONDS = 10.0
+    SESSIONS_SECONDS = 5.0
+    APPS_SECONDS = 300.0
+    STALE_SECONDS = 30.0
 
     def __init__(
         self,
@@ -163,6 +255,18 @@ class FwdbuilderConnection:
         self._poll_task: asyncio.Task[None] | None = None
         self._lock = asyncio.Lock()
         self._http: ClientSession | None = None
+        # The server sets this so polling pauses while no panel is open.
+        self.wanted: Callable[[], bool] = lambda: True
+        self._reset_data()
+
+    def _reset_data(self) -> None:
+        self._sessions: list[dict[str, Any]] = []
+        self._apps: dict[str, dict[str, Any]] = {}
+        self._etags: dict[str, str] = {}
+        self._apps_at = -float("inf")
+        self._last_success: float | None = None
+        self._retry_at = 0.0
+        self._failures = 0
 
     # -- state -------------------------------------------------------------
 
@@ -188,6 +292,7 @@ class FwdbuilderConnection:
             "code": self._code,
             "spaceName": stored.space_name if self._state == "connected" else "",
             "hidden": stored.hidden,
+            "restartNoticeSeen": stored.restart_notice_seen,
             "unreachable": self._unreachable,
             "notice": self._notice,
         }
@@ -204,6 +309,34 @@ class FwdbuilderConnection:
         stored.key = None
         stored.space_name = ""
         self._save()
+        self._reset_data()
+
+    def fresh(self) -> bool:
+        """Whether fwdbuilder's data is recent enough to replace the sidebar's own."""
+        return (
+            self.stored.key is not None
+            and self._state == "connected"
+            and self._last_success is not None
+            and time.monotonic() - self._last_success < self.STALE_SECONDS
+        )
+
+    def sessions(self) -> list[dict[str, Any]]:
+        """The person's sessions, or none while fwdbuilder's data is stale."""
+        return list(self._sessions) if self.fresh() else []
+
+    def apps(self) -> dict[str, dict[str, Any]]:
+        return dict(self._apps) if self.stored.key and self._state == "connected" else {}
+
+    def allowed_url(self, url: object) -> bool:
+        """Only fwdbuilder's own pages and claude.ai are opened."""
+        if not isinstance(url, str) or len(url) > 2000:
+            return False
+        parts, home = urlsplit(url), urlsplit(self.url)
+        if parts.username is not None or parts.password is not None:
+            return False
+        if (parts.scheme, parts.netloc) == (home.scheme, home.netloc):
+            return True
+        return parts.scheme == "https" and parts.hostname == "claude.ai" and parts.port is None
 
     # -- HTTP --------------------------------------------------------------
 
@@ -230,11 +363,83 @@ class FwdbuilderConnection:
     # -- running -----------------------------------------------------------
 
     async def run(self) -> None:
-        """Check the saved key now and every few minutes while connected."""
+        """Check the key, then poll sessions (and now and then apps) while a panel is open."""
+        if self.stored.key:
+            await self.check()
+        checked_at = time.monotonic()
         while True:
-            if self.stored.key:
+            if self.stored.key and self._state == "connected" and self.wanted():
+                await self.refresh()
+            await asyncio.sleep(self.SESSIONS_SECONDS)
+            if self.stored.key and time.monotonic() - checked_at > self.CHECK_SECONDS:
                 await self.check()
-            await asyncio.sleep(self.CHECK_SECONDS)
+                checked_at = time.monotonic()
+
+    async def _get(self, path: str) -> object | None:
+        """GET with the key and ETag: None means unchanged since the last answer."""
+        headers = self._auth()
+        if path in self._etags:
+            headers["If-None-Match"] = self._etags[path]
+        async with self._client().get(self.url + path, headers=headers) as r:
+            if r.status == 304:
+                return None
+            if r.status == 401:
+                raise _KeyRemoved
+            if r.status == 429:
+                try:
+                    wait = float(r.headers.get("Retry-After", "60"))
+                except ValueError:
+                    wait = 60.0
+                raise _RetryLater(wait)
+            if r.status != 200:
+                raise ClientError(f"HTTP {r.status}")
+            data: object = await r.json()
+            if r.headers.get("ETag"):
+                self._etags[path] = r.headers["ETag"]
+            return data
+
+    async def refresh(self) -> None:
+        """Fetch sessions, and apps every few minutes or when a session names a new one."""
+        if not self.stored.key or self._state != "connected":
+            return
+        now = time.monotonic()
+        if now < self._retry_at:
+            return
+        changed = not self.fresh()
+        try:
+            data = await self._get(SESSIONS_PATH)
+            if data is not None:
+                sessions = parse_sessions(data)
+                changed = changed or sessions != self._sessions
+                self._sessions = sessions
+            unknown = any(s["appId"] and s["appId"] not in self._apps for s in self._sessions)
+            if unknown or now - self._apps_at > self.APPS_SECONDS:
+                self._apps_at = now
+                apps_data = await self._get(APPS_PATH)
+                if apps_data is not None:
+                    apps = parse_apps(apps_data)
+                    changed = changed or apps != self._apps
+                    self._apps = apps
+        except _KeyRemoved:
+            await self._key_removed()
+            return
+        except _RetryLater as later:
+            self._retry_at = now + min(max(later.seconds, 1.0), 600.0)
+            return
+        except (ClientError, asyncio.TimeoutError, ValueError):
+            self._failures += 1
+            self._retry_at = now + min(5.0 * 2 ** (self._failures - 1), 120.0)
+            if not self.fresh() and not self._unreachable:
+                self._unreachable = True
+                await self._changed()
+            return
+        self._failures = 0
+        self._last_success = time.monotonic()
+        if self._unreachable:
+            self._unreachable = False
+            changed = True
+        if changed:
+            await self._changed()
 
     async def check(self) -> None:
         """Ask fwdbuilder whether the key still works: 401 means it was removed there."""
@@ -324,6 +529,7 @@ class FwdbuilderConnection:
                 stored.space_name = space if isinstance(space, str) else ""
                 self._save()
                 self._finish("connected")
+                self._reset_data()
                 await self._changed()
                 return
             if status == "expired":
@@ -369,6 +575,12 @@ class FwdbuilderConnection:
             self._finish("not_connected", notice)
         await self._changed()
 
+    async def restart_notice_seen(self) -> None:
+        """The person ticked "Don't show this again" on Restart's first-use notice."""
+        self.stored.restart_notice_seen = True
+        self._save()
+        await self._changed()
+
     async def set_hidden(self, hidden: bool) -> None:
         self.stored.hidden = hidden
         self._save()
@@ -376,3 +588,10 @@ class FwdbuilderConnection:
 
     async def open_home(self) -> None:
         await self._opener(self.url + "/")
+
+    async def open_url(self, url: object) -> bool:
+        """Open a link from fwdbuilder's data, if it is fwdbuilder's or claude.ai's."""
+        if not self.allowed_url(url):
+            return False
+        await self._opener(str(url))
+        return True

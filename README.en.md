@@ -1,4 +1,5 @@
-<!-- Changed for agentsidebar (madebyfwd), 2026-12-02: renamed from iterm-agents to agentsidebar. -->
+<!-- Changed for agentsidebar (madebyfwd), 2026-12-02: renamed from iterm-agents to agentsidebar;
+     added the fwdbuilder sections. -->
 
 # agentsidebar
 
@@ -284,6 +285,25 @@ you can disconnect it. Don't use fwdbuilder? Hide the link from the panel.
 
 The sidebar only downloads from fwdbuilder. Screen text, processes, and
 transcripts never leave your Mac.
+
+### What Agent Sidebar types into your terminal
+
+Only when you connect fwdbuilder, and only when you click **Restart session**
+(in a card's right-click menu), the "update" mark on a card, or **Restart N
+sessions for the update**. It then types exactly two lines into that tab:
+
+```
+/exit
+claude --resume <the session's id>
+```
+
+Before typing, it checks the tab at that moment: Claude Code must be waiting
+at an empty message box. If it's working, a question is open, or you've
+typed something, nothing is typed and the panel says why. The second line is
+typed only once your shell prompt is back (this uses iTerm2's Shell
+Integration); if it isn't back within 15 seconds, nothing more is typed.
+Nothing from fwdbuilder can make the sidebar type, and the first restart shows
+you the exact text before it types.
 
 ## Troubleshooting
 

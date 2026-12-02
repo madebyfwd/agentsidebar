@@ -163,10 +163,30 @@ Safety rules (D-034 amendment, 2026-12-02):
 5. "Restart all idle sessions" always confirms, listing the sessions.
 6. README: a short "What Agent Sidebar types into your terminal" section.
 
-Still to settle with Martin: the button's look, how to detect "shell prompt is
-back" (and how long to wait before giving up), and whether "Restart all idle
-sessions" targets only sessions with `pluginOutdated`, with a "Restart for
-update" mark on those cards (fwdbuilder's suggestion).
+Settled: "Restart all idle sessions" restarts only idle sessions with
+`pluginOutdated` (Martin, 2026-12-02). It reads "Restart N sessions for the
+update" and only appears when there are some; those cards get a small
+"update" mark.
+
+Settled: each card's Restart is a "Restart session" item in its right-click
+menu (also `Shift+F10`), greyed out with the reason when the session isn't
+idle; on outdated cards the "update" mark also restarts (Martin, 2026-12-02).
+
+Settled: after `/exit`, wait up to 15 seconds for the shell prompt (from
+iTerm2's Shell Integration). If it isn't back, type nothing more and say so on
+the card: "Claude didn't exit within 15 seconds. Nothing else was typed; check
+the tab." (Martin, 2026-12-02.)
+
+## Reopen my sessions (planned after Restart; Martin, 2026-12-02)
+
+After iTerm2 or the Mac restarts and sessions are gone, a "Reopen my sessions"
+button lists recently ended sessions and reopens the chosen ones, each in a
+new tab with `claude --resume <claudeSessionId>` in its folder. Needs from
+fwdbuilder: each session's folder and recently ended sessions beyond 10
+minutes (a contract addition, to agree with the fwdbuilder session). Follows
+the same typing rules as Restart. iTerm2's own window restoration covers an
+iTerm2 restart when macOS's "Close windows when quitting an application" is
+off.
 
 ## Testing
 

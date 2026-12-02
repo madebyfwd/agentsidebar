@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import stat
 from pathlib import Path
@@ -19,6 +20,8 @@ from agentsidebar.fwdbuilder import (
     Stored,
     clean_mac_name,
     load_stored,
+    parse_apps,
+    parse_sessions,
     save_stored,
     server_url,
 )
@@ -188,6 +191,7 @@ async def test_cancel_stops_waiting(fake: Any, tmp_path: Path) -> None:
         "code": "",
         "spaceName": "",
         "hidden": False,
+        "restartNoticeSeen": False,
         "unreachable": False,
         "notice": "",
     }
@@ -325,3 +329,357 @@ def test_mac_name_is_what_fwdbuilder_accepts() -> None:
     assert name == "\U0001f680" * 30
     assert len(name.encode("utf-16-le")) // 2 == 60
     assert clean_mac_name("x" * 59 + "\U0001f680") == "x" * 59
+
+
+PANE = "B6423612-DB73-417C-9880-E4017CE42464"
+
+
+def session(**overrides: Any) -> dict[str, Any]:
+    raw: dict[str, Any] = {
+        "id": "s1",
+        "itermSessionId": PANE,
+        "appId": "app1",
+        "status": "idle",
+        "statusAt": "2026-12-02T15:04:05Z",
+        "name": "Rename to agentsidebar",
+        "workingOn": "Writing tests",
+        "branch": "main",
+        "item": {"id": "i1", "title": "Sidebar Connect", "url": "https://app.fwdbuilder.com/i/1"},
+        "remote": "on",
+        "remoteUrl": "https://claude.ai/code/session_abc",
+        "url": None,
+        "claudeSessionId": "0f8b2c1e-1234-4abc-9def-001122334455",
+        "pluginVersion": "0.11.0",
+        "pluginOutdated": False,
+    }
+    raw.update(overrides)
+    return raw
+
+
+def test_parse_sessions_keeps_only_well_formed_values() -> None:
+    parsed = parse_sessions(
+        {
+            "sessions": [
+                session(itermSessionId=PANE.lower()),
+                session(id="s2", itermSessionId="w0t1p0:" + PANE, claudeSessionId="x; rm -rf ~"),
+                session(id="s3", status="weird"),
+                session(
+                    id="s4", remoteUrl="javascript:alert(1)", item={"title": ""}, remote="maybe"
+                ),
+                "not a session",
+            ]
+        }
+    )
+    assert [s["id"] for s in parsed] == ["s1", "s2", "s4"]
+    first, second, fourth = parsed
+    assert first["pane"] == PANE  # upper-cased for comparison
+    assert first["item"] == {"title": "Sidebar Connect", "url": "https://app.fwdbuilder.com/i/1"}
+    assert second["pane"] is None  # only the bare UUID is accepted
+    assert second["claudeSessionId"] is None  # never anything that isn't letters, digits, dashes
+    assert fourth["remoteUrl"] is None and fourth["item"] is None and fourth["remote"] is None
+    assert parse_sessions({"sessions": "nope"}) == [] and parse_sessions(None) == []
+
+
+def test_parse_apps() -> None:
+    apps = parse_apps(
+        {
+            "apps": [
+                {"id": "a", "name": "fwdsignal", "url": "https://x.example/a", "order": 2},
+                {"id": "b", "name": "b", "url": "http://insecure", "order": True},
+                {"name": "no id"},
+            ]
+        }
+    )
+    assert apps == {
+        "a": {"name": "fwdsignal", "url": "https://x.example/a", "order": 2},
+        "b": {"name": "b", "url": None, "order": 10_000},
+    }
+
+
+def test_only_fwdbuilder_and_claude_links_open() -> None:
+    connection = FwdbuilderConnection(path=Path("/nonexistent"), url=DEFAULT_URL)
+    assert connection.allowed_url("https://app.fwdbuilder.com/apps/1")
+    assert connection.allowed_url("https://claude.ai/code/session_abc")
+    for bad in (
+        "https://evil.example/",
+        "http://claude.ai/x",
+        "https://claude.ai:8443/x",
+        "https://u@claude.ai/x",
+        "file:///etc/passwd",
+        42,
+        "https://app.fwdbuilder.com.evil/",
+    ):
+        assert not connection.allowed_url(bad), bad
+
+
+class SessionsFake(FakeFwdbuilder):
+    def __init__(self) -> None:
+        super().__init__()
+        self.sessions: list[dict[str, Any]] = [session()]
+        self.sessions_status = 200
+        self.retry_after = "30"
+        self.etag_hits = 0
+
+    def app(self) -> web.Application:
+        app = super().app()
+        app.router.add_get("/api/sidebar/sessions", self.list_sessions)
+        app.router.add_get("/api/sidebar/apps", self.list_apps)
+        return app
+
+    async def list_sessions(self, request: web.Request) -> web.Response:
+        await self.record(request)
+        if self.revoked:
+            return web.json_response({}, status=401)
+        if self.sessions_status == 429:
+            return web.json_response({}, status=429, headers={"Retry-After": self.retry_after})
+        if self.sessions_status != 200:
+            return web.json_response({}, status=self.sessions_status)
+        tag = '"' + hashlib.sha256(json.dumps(self.sessions).encode()).hexdigest()[:16] + '"'
+        if request.headers.get("If-None-Match") == tag:
+            self.etag_hits += 1
+            return web.Response(status=304)
+        return web.json_response({"sessions": self.sessions}, headers={"ETag": tag})
+
+    async def list_apps(self, request: web.Request) -> web.Response:
+        await self.record(request)
+        return web.json_response(
+            {
+                "apps": [
+                    {
+                        "id": "app1",
+                        "name": "fwdsignal",
+                        "url": "https://app.fwdbuilder.com/apps/app1",
+                        "pinned": False,
+                        "order": 0,
+                        "repos": [],
+                    }
+                ]
+            }
+        )
+
+
+@pytest.fixture
+async def sessions_fake() -> Any:
+    fake = SessionsFake()
+    server = TestServer(fake.app())
+    await server.start_server()
+    fake.url = str(server.make_url("")).rstrip("/")  # type: ignore[attr-defined]
+    yield fake
+    await server.close()
+
+
+def connected(fake: Any, tmp_path: Path) -> tuple[FwdbuilderConnection, list[str], list[str]]:
+    save_stored(
+        tmp_path / "agentsidebar/fwdbuilder.json",
+        Stored(url=fake.url, key="fwd_sidebar_key", space_name="madebyfwd"),
+    )
+    return make_connection(fake, tmp_path)
+
+
+async def test_refresh_reads_sessions_and_apps_with_etag(
+    sessions_fake: Any, tmp_path: Path
+) -> None:
+    connection, _, changes = connected(sessions_fake, tmp_path)
+    assert connection.sessions() == []  # nothing until a fetch succeeds
+    await connection.refresh()
+    assert [s["pane"] for s in connection.sessions()] == [PANE]
+    assert connection.apps()["app1"]["name"] == "fwdsignal"
+    assert changes == ["connected"]
+    await connection.refresh()
+    assert sessions_fake.etag_hits == 1
+    assert changes == ["connected"], "an unchanged list does not redraw the panel"
+    reads = [r for r in sessions_fake.requests if r["path"].startswith("/api/sidebar/")]
+    assert all(r["method"] == "GET" and r["body"] is None and r["query"] == "" for r in reads)
+    await connection.close()
+
+
+async def test_refresh_after_key_removed(sessions_fake: Any, tmp_path: Path) -> None:
+    connection, _, _ = connected(sessions_fake, tmp_path)
+    await connection.refresh()
+    sessions_fake.revoked = True
+    connection._retry_at = 0
+    await connection.refresh()
+    assert connection.public_state()["state"] == "disconnected"
+    assert connection.sessions() == [] and connection.apps() == {}
+    await connection.close()
+
+
+async def test_refresh_waits_when_asked(sessions_fake: Any, tmp_path: Path) -> None:
+    connection, _, _ = connected(sessions_fake, tmp_path)
+    sessions_fake.sessions_status = 429
+    await connection.refresh()
+    asked = len(sessions_fake.requests)
+    await connection.refresh()
+    assert len(sessions_fake.requests) == asked, "no request before Retry-After"
+    await connection.close()
+
+
+async def test_stale_data_falls_back_and_says_unreachable(
+    sessions_fake: Any, tmp_path: Path
+) -> None:
+    connection, _, _ = connected(sessions_fake, tmp_path)
+    await connection.refresh()
+    assert connection.fresh()
+    connection._last_success = -1e9  # long ago
+    sessions_fake.sessions_status = 503
+    await connection.refresh()
+    assert connection.sessions() == []
+    assert connection.public_state()["unreachable"] is True
+    await connection.close()
+
+
+async def test_server_puts_fwdbuilder_status_on_the_right_pane(
+    sessions_fake: Any, tmp_path: Path
+) -> None:
+    from agentsidebar.server import AgentMonitorServer
+
+    sessions_fake.sessions = [
+        session(status="waiting"),
+        session(
+            id="s2",
+            itermSessionId=None,
+            status="idle",
+            name="In VS Code",
+            remote="off",
+            appId="app1",
+        ),
+        session(
+            id="s3",
+            itermSessionId="11111111-2222-3333-4444-555555555555",
+            status="running",
+            name="Other Mac",
+            appId=None,
+            remote="off",
+        ),
+        session(id="s4", itermSessionId=None, status="ended", name="Done"),
+    ]
+    connection, _, _ = connected(sessions_fake, tmp_path)
+    await connection.refresh()
+    server = AgentMonitorServer(connection=None, fwdbuilder=connection)  # type: ignore[arg-type]
+    base: dict[str, Any] = {
+        "window_id": "w1",
+        "name": "",
+        "path": "/p",
+        "repo": "r",
+        "branch": "main",
+        "root_repo": "/p",
+        "agent_pid": 10,
+        "pid": 9,
+        "focused": False,
+    }
+    server._scan_cache = (
+        1.0,
+        [
+            {**base, "id": PANE.lower(), "agent_type": "claude", "agent_state": "idle"},
+            {
+                **base,
+                "id": "AAAAAAAA-0000-0000-0000-000000000000",
+                "agent_type": "codex",
+                "agent_state": "running",
+            },
+        ],
+    )
+    rows = json.loads(server._sessions_response(None, fresh=True).text or "[]")
+    claude, codex = rows
+    assert claude["agent_state"] == "waiting"
+    assert claude["fwd"]["name"] == "Rename to agentsidebar"
+    assert claude["fwd"]["workingOn"] == "Writing tests"
+    # Shown in Restart's notice: the exact command it will type.
+    assert claude["fwd"]["claudeSessionId"] == "0f8b2c1e-1234-4abc-9def-001122334455"
+    assert "fwd" not in codex and codex["agent_state"] == "running"
+
+    elsewhere = server._elsewhere()
+    assert [e["name"] for e in elsewhere] == ["In VS Code", "Other Mac"]
+    assert elsewhere[0]["url"] == "https://app.fwdbuilder.com/apps/app1"
+    assert elsewhere[0]["app"] == "fwdsignal"
+    assert elsewhere[1]["url"] == sessions_fake.url + "/"  # no app: fwdbuilder home
+    await connection.close()
+
+
+async def test_idle_from_fwdbuilder_marks_done_after_running(
+    sessions_fake: Any, tmp_path: Path
+) -> None:
+    from agentsidebar.server import AgentMonitorServer
+
+    connection, _, _ = connected(sessions_fake, tmp_path)
+    server = AgentMonitorServer(connection=None, fwdbuilder=connection)  # type: ignore[arg-type]
+    row: dict[str, Any] = {
+        "id": PANE,
+        "window_id": "w1",
+        "name": "",
+        "path": "/p",
+        "repo": "r",
+        "branch": "main",
+        "root_repo": "/p",
+        "agent_type": "claude",
+        "agent_pid": 10,
+        "agent_state": "idle",
+        "pid": 9,
+        "focused": False,
+    }
+    server._scan_cache = (1.0, [row])
+    for status, expected in (
+        ("running", "running"),
+        ("waiting", "waiting"),
+        ("idle", "awaiting_user"),
+    ):
+        sessions_fake.sessions = [session(status=status)]
+        connection._retry_at = 0
+        await connection.refresh()
+        rows = json.loads(server._sessions_response(None, fresh=True).text or "[]")
+        assert rows[0]["agent_state"] == expected, status
+    await connection.close()
+
+
+async def test_restart_refuses_without_typing(sessions_fake: Any, tmp_path: Path) -> None:
+    from agentsidebar.server import AgentMonitorServer
+
+    sessions_fake.sessions = [session(status="running")]
+    connection, _, _ = connected(sessions_fake, tmp_path)
+    await connection.refresh()
+    server = AgentMonitorServer(connection=None, fwdbuilder=connection)  # type: ignore[arg-type]
+
+    class Pane:
+        def __init__(self) -> None:
+            self.typed: list[str] = []
+
+        async def async_send_text(self, text: str) -> None:
+            self.typed.append(text)
+
+    pane = Pane()
+    server._sessions_by_id = {PANE: pane}  # type: ignore[dict-item]
+    row: dict[str, Any] = {"id": PANE, "agent_type": "claude", "agent_state": "running"}
+    server._scan_cache = (1.0, [row])  # type: ignore[list-item]
+
+    result = await server._restart_one(PANE)
+    assert result["ok"] is False and "your turn" in result["message"]
+
+    sessions_fake.sessions = [session(status="idle", claudeSessionId=None)]
+    connection._retry_at = 0
+    await connection.refresh()
+    assert "no usable session id" in (await server._restart_one(PANE))["message"]
+
+    sessions_fake.sessions = [session(status="idle")]
+    connection._retry_at = 0
+    await connection.refresh()
+    result = await server._restart_one(PANE)
+    assert "transcript" in result["message"] or "prompt" in result["message"]
+
+    assert "no longer runs" in (await server._restart_one("OTHER"))["message"]
+    assert pane.typed == [], "nothing is typed when a check fails"
+    await connection.close()
+
+
+async def test_restart_route_only_from_the_panel(sessions_fake: Any, tmp_path: Path) -> None:
+    from aiohttp.test_utils import make_mocked_request
+
+    from agentsidebar.server import AgentMonitorServer
+
+    connection, _, _ = connected(sessions_fake, tmp_path)
+    server = AgentMonitorServer(connection=None, fwdbuilder=connection)  # type: ignore[arg-type]
+    request = make_mocked_request(
+        "POST", "/api/restart", headers={"Origin": "https://evil.example"}
+    )
+    with pytest.raises(web.HTTPForbidden):
+        await server._handle_restart(request)
+    await connection.close()

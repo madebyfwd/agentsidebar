@@ -1,5 +1,5 @@
 # Changed for agentsidebar (madebyfwd), 2026-12-02: renamed from iterm-agents to agentsidebar;
-# added Connect to fwdbuilder.
+# added Connect to fwdbuilder, its session details, and Restart.
 """HTML UI template for the Toolbelt WebView."""
 
 from __future__ import annotations
@@ -67,7 +67,7 @@ AGENT_MONITOR_HTML = """<!DOCTYPE html>
     cursor: pointer;
   }
   .focus-hint[hidden] { display: none; }
-  .connection-status { color: #d7ba7d; margin-bottom: 8px; font-size: 11px; }
+  .connection-status { color: #d7ba7d; margin-bottom: 8px; font-size: 11px; white-space: pre-line; }
   .connection-status[hidden], #group-status:empty { display: none; }
   /* Optional fwdbuilder connection: one quiet line under the session count. */
   #fwdbuilder {
@@ -213,12 +213,28 @@ AGENT_MONITOR_HTML = """<!DOCTYPE html>
   .agent.awaiting-user { border-left-color: #4ec9b0; background: linear-gradient(to bottom, #1f3a33, #2d2d2d); }
   .agent.awaiting-user:hover, .agent.awaiting-user.focused { background: linear-gradient(to bottom, #25463d, #383838); }
   .agent.idle { border-left-color: #555; }
+  /* fwdbuilder: a Claude Code session waiting for an OK. */
+  .agent.waiting {
+    border-left-color: #f48771; background: linear-gradient(to bottom, #3d2622, #2d2d2d);
+  }
+  .agent.waiting:hover, .agent.waiting.focused {
+    background: linear-gradient(to bottom, #4a2d28, #383838);
+  }
+  .waiting .status { color: #f48771; font-weight: 600; }
   .agent.selected, .agent.selected:hover { background: #094771; }
   .agent-top {
     display: flex;
     align-items: center;
     justify-content: space-between;
   }
+  .agent-top-right { display: flex; align-items: center; gap: 4px; }
+  /* Opens the same menu as a right-click. */
+  .card-menu {
+    border: none; background: transparent; color: #9d9d9d; cursor: pointer;
+    font-size: 13px; line-height: 1; padding: 0 3px; border-radius: 3px; opacity: 0;
+  }
+  .agent:hover .card-menu, .agent.focused .card-menu, .card-menu:focus-visible { opacity: 1; }
+  .card-menu:hover { color: #d4d4d4; background: #3c3c3c; }
   .status { font-weight: bold; font-size: 11px; }
   .running .status {
     color: #d7ba7d;
@@ -288,6 +304,7 @@ AGENT_MONITOR_HTML = """<!DOCTYPE html>
     position: fixed;
     z-index: 20;
     min-width: 110px;
+    max-width: calc(100vw - 8px);
     padding: 3px 0;
     background: #252526;
     border: 1px solid #454545;
@@ -301,6 +318,7 @@ AGENT_MONITOR_HTML = """<!DOCTYPE html>
   .ctx-item {
     display: block;
     width: 100%;
+    white-space: nowrap;
     border: none;
     background: transparent;
     text-align: left;
@@ -319,12 +337,36 @@ AGENT_MONITOR_HTML = """<!DOCTYPE html>
   }
   .ctx-item:hover::before, .ctx-item:focus-visible::before { color: #fff; }
   .ctx-message {
+    white-space: pre-line;
     max-width: 215px;
     padding: 6px 12px;
     font-size: 11px;
     overflow-wrap: anywhere;
   }
   .session-name { color: #d4d4d4; font-size: 11px; margin-top: 2px; }
+  .fwd-working {
+    color: #9d9d9d; font-size: 11px; margin-top: 2px;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  .fwd-row { display: flex; gap: 6px; align-items: baseline; margin-top: 2px; font-size: 11px; }
+  .fwd-item {
+    color: #9cdcfe; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0;
+  }
+  .fwd-rc {
+    color: #4ec9b0; border: 1px solid #2f6f62; border-radius: 3px;
+    padding: 0 3px; font-size: 10px; flex: none;
+  }
+  [data-open-url] { cursor: pointer; }
+  .fwd-update {
+    color: #d7ba7d; border: 1px solid #6b5a2e; border-radius: 3px;
+    padding: 0 3px; font-size: 10px; flex: none; cursor: pointer;
+  }
+  .ctx-item:disabled { color: #6b6b6b; cursor: default; }
+  [data-open-url]:hover { text-decoration: underline; }
+  .fwd-elsewhere { flex-basis: 100%; }
+  .fwd-elsewhere-list { flex-basis: 100%; display: flex; flex-direction: column; gap: 3px; }
+  .fwd-elsewhere-item { color: #d4d4d4; }
+  .fwd-elsewhere-item .fwd-meta { color: #808080; }
   .branch-row {
     display: flex;
     justify-content: space-between;
@@ -603,6 +645,8 @@ AGENT_MONITOR_HTML = """<!DOCTYPE html>
       const card = e.target.closest && e.target.closest('.agent');
       cardPress = card && !ctxMenu && !labelEditorOpen && e.button === 0 &&
         !isSelectClick(e) && !e.target.closest('.label-editor') &&
+        // Buttons and links on a card do their own thing, not focus the pane.
+        !e.target.closest('.card-menu, [data-open-url], [data-restart]') &&
         (!e.pointerType || e.pointerType === 'mouse')
         ? {session: card.dataset.session, x: e.clientX, y: e.clientY, activated: false}
         : null;
@@ -646,6 +690,27 @@ AGENT_MONITOR_HTML = """<!DOCTYPE html>
     const repoToggle = document.getElementById('toggle-repositories');
 
     sessionsPanel.addEventListener('click', (e) => {
+      // fwdbuilder links on a card open in the browser instead of focusing the pane.
+      const link = e.target.closest('[data-open-url]');
+      if (link) {
+        e.stopPropagation();
+        openFwdbuilderUrl(link.dataset.openUrl);
+        return;
+      }
+      const menuButton = e.target.closest('.card-menu');
+      if (menuButton) {
+        e.stopPropagation();
+        const rect = menuButton.getBoundingClientRect();
+        openActions(menuButton.closest('.agent'), rect.right, rect.bottom);
+        return;
+      }
+      const update = e.target.closest('[data-restart]');
+      if (update) {
+        e.stopPropagation();
+        const session = allSessions.find(s => s.id === update.dataset.restart);
+        if (session) restartSessions([session], e.clientX, e.clientY);
+        return;
+      }
       const groupToggle = e.target.closest('.group-toggle');
       if (groupToggle) {
         const id = groupToggle.closest('.custom-group').dataset.group;
@@ -828,6 +893,11 @@ AGENT_MONITOR_HTML = """<!DOCTYPE html>
       }
       if (session?.agent_state === 'awaiting_user')
         items.push(['Mark as read', () => markSessionRead(sessionId)]);
+      if (session?.fwd) {
+        items.push(session.fwd.status === 'idle' && session.fwd.claudeSessionId
+          ? ['Restart session', () => restartSessions([session], x, y)]
+          : ['Restart session (only on your turn)', () => {}, {disabled: true}]);
+      }
       if (session) {
         const siblings = itemsInRepo(session.root_repo || '');
         const keys = session.group
@@ -952,7 +1022,7 @@ AGENT_MONITOR_HTML = """<!DOCTYPE html>
       [/^Cancel/, '↩'], [/^Close/, '✕'], [/^Add .*group/, '⊕'], [/^New group/, '+'],
       [/^(Label|Rename)/, '✎'], [/^Focus/, '◎'], [/^Remove from group/, '⊖'],
       [/^Ungroup/, '⊘'], [/^Mark as read/, '✓'], [/^Move up/, '↑'], [/^Move down/, '↓'],
-      [/^Change color/, '◐'], [/^Clear selection/, '↺'],
+      [/^Change color/, '◐'], [/^Clear selection/, '↺'], [/^Restart/, '↻'],
     ];
 
     function openMenu(items, x, y, message = '') {
@@ -968,11 +1038,12 @@ AGENT_MONITOR_HTML = """<!DOCTYPE html>
         menu.setAttribute('role', 'group');
         menu.setAttribute('aria-label', message);
       }
-      for (const [label, action] of items) {
+      for (const [label, action, options] of items) {
         const item = document.createElement('button');
         item.type = 'button';
         item.className = 'ctx-item';
         item.textContent = label;
+        if (options?.disabled) item.disabled = true;
         const icon = menuIcons.find(([re]) => re.test(label))?.[1];
         if (icon) item.dataset.icon = icon;
         item.addEventListener('click', (e) => {
@@ -1202,6 +1273,7 @@ AGENT_MONITOR_HTML = """<!DOCTYPE html>
           lastStates.set(s.id, s.agent_state);
         }
         allSessions = sessions;
+        if (fwdState && fwdState.state === 'connected') renderFwdbuilder(fwdState);
         for (const id of selectedSessions) {
           if (!sessions.some(row => row.id === id)) selectedSessions.delete(id);
         }
@@ -1416,9 +1488,35 @@ AGENT_MONITOR_HTML = """<!DOCTYPE html>
         .replace(/\\s+\\|.*$/, '')
         .replace(/\\s+—\\s+[~/].*$/, '')
         .replace(/\\p{L}/u, c => c.toLowerCase());
-      const nameLine = s.name && s.name !== s.path
-        ? `<div class="session-name">${esc(displayName)}</div>`
-        : '';
+      const fwd = s.fwd;
+      const nameLine = fwd && fwd.name
+        ? `<div class="session-name">${esc(fwd.name)}</div>`
+        : s.name && s.name !== s.path
+          ? `<div class="session-name">${esc(displayName)}</div>`
+          : '';
+      // fwdbuilder's details: what it's working on, its roadmap item, Remote Control.
+      const openable = (text, url, cls, title = '') => {
+        const link = url ? ` data-open-url="${escAttr(url)}"` : '';
+        return `<span class="${cls}"${link} title="${escAttr(title || text)}">${esc(text)}</span>`;
+      };
+      const outdated = fwd && fwd.pluginOutdated && fwd.status === 'idle' && fwd.claudeSessionId;
+      const fwdLines = !fwd ? '' : [
+        fwd.workingOn ? `<div class="fwd-working">${esc(fwd.workingOn)}</div>` : '',
+        fwd.item || (fwd.remote === 'on' && fwd.remoteUrl) || outdated
+          ? `<div class="fwd-row">
+               ${outdated
+                 ? `<span class="fwd-update" data-restart="${escAttr(s.id)}"
+                      title="Started with an older fwdbuilder plugin: restart to update"
+                      >update</span>`
+                 : ''}
+               ${fwd.item ? openable(fwd.item.title, fwd.item.url, 'fwd-item') : ''}
+               ${fwd.remote === 'on' && fwd.remoteUrl
+                 ? openable('RC', fwd.remoteUrl, 'fwd-rc',
+                     'Remote Control is on: open on claude.ai')
+                 : ''}
+             </div>`
+          : '',
+      ].join('');
       const branchLine = s.branch || labelChip
         ? `<div class="branch-row">
              <span class="branch">${s.branch ? esc(s.branch) : ''}</span>
@@ -1431,11 +1529,20 @@ AGENT_MONITOR_HTML = """<!DOCTYPE html>
                    data-session="${s.id}" draggable="true"${flashing ? ` style="--flash-delay:-${flashAge}ms"` : ''}>
         <div class="agent-top">
           <span class="status">${meta.icon} ${meta.label}</span>
-          ${typeBadge}
+          <span class="agent-top-right">
+            ${typeBadge}
+            <button type="button" class="card-menu" title="Actions" aria-label="Actions"
+              draggable="false">⋯</button>
+          </span>
         </div>
         ${nameLine}
+        ${fwdLines}
         ${branchLine}
       </div>`;
+    }
+
+    function escAttr(str) {
+      return esc(str).replace(/"/g, '&quot;');
     }
 
     function esc(str) {
@@ -1452,6 +1559,8 @@ AGENT_MONITOR_HTML = """<!DOCTYPE html>
           return { cls: 'awaiting-user', icon: '<svg class="done-mark" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="6" r="5.2" stroke-width="1"/><path d="M3.3 6.3l1.9 1.9 3.5-4" stroke-width="1.5"/></svg>', label: 'done' };
         case 'idle':
           return { cls: 'idle', icon: '&#9675;', label: 'idle' };
+        case 'waiting':
+          return { cls: 'waiting', icon: '&#9888;', label: 'needs OK' };
         default:
           return { cls: 'idle', icon: '&#9675;', label: state || 'no agent' };
       }
@@ -1553,6 +1662,20 @@ AGENT_MONITOR_HTML = """<!DOCTYPE html>
         link(`fwdbuilder · ${state.spaceName || 'connected'}`, 'open',
           'Open fwdbuilder. Right-click to disconnect.');
         if (state.unreachable) text('unreachable', 'fwd-warn');
+        const outdated = outdatedSessions();
+        if (outdated.length) {
+          const all = document.createElement('button');
+          all.type = 'button';
+          all.className = 'fwd-link fwd-elsewhere';
+          const plural = outdated.length === 1 ? '' : 's';
+          all.textContent = `↻ Restart ${outdated.length} session${plural} for the update`;
+          all.addEventListener('click', (e) => {
+            e.stopPropagation();
+            restartSessions(outdated, e.clientX, e.clientY, true);
+          });
+          line.appendChild(all);
+        }
+        renderElsewhere(line, state.elsewhere || []);
       } else if (state.state === 'disconnected') {
         text('Disconnected from fwdbuilder ·');
         link('Connect again', 'connect');
@@ -1562,6 +1685,114 @@ AGENT_MONITOR_HTML = """<!DOCTYPE html>
       }
       if (state.notice) text(state.notice, 'fwd-notice');
     }
+
+    // Sessions with no pane on this Mac: one collapsed line, opened on click.
+    let elsewhereOpen = false;
+    function renderElsewhere(line, sessions) {
+      if (!sessions.length) return;
+      const waiting = sessions.filter(s => s.status === 'waiting').length;
+      const toggle = document.createElement('button');
+      toggle.type = 'button';
+      toggle.className = 'fwd-link fwd-elsewhere';
+      toggle.textContent = `${elsewhereOpen ? '▾' : '▸'} ${sessions.length} ` +
+        `session${sessions.length === 1 ? '' : 's'} elsewhere` +
+        (waiting ? ` · ${waiting} needs OK` : '');
+      toggle.title = 'Your sessions in other terminals, in the cloud, or on another Mac';
+      toggle.addEventListener('click', (e) => {
+        e.stopPropagation();
+        elsewhereOpen = !elsewhereOpen;
+        renderFwdbuilder(fwdState);
+      });
+      line.appendChild(toggle);
+      if (!elsewhereOpen) return;
+      const list = document.createElement('div');
+      list.className = 'fwd-elsewhere-list';
+      const labels = {running: 'running', waiting: 'needs OK', idle: 'your turn'};
+      for (const s of sessions) {
+        const item = document.createElement('button');
+        item.type = 'button';
+        item.className = 'fwd-link fwd-elsewhere-item';
+        item.textContent = s.name;
+        const meta = document.createElement('span');
+        meta.className = 'fwd-meta';
+        meta.textContent = ` · ${s.app ? s.app + ' · ' : ''}${labels[s.status] || s.status}`;
+        item.appendChild(meta);
+        item.addEventListener('click', (e) => {
+          e.stopPropagation();
+          openFwdbuilderUrl(s.url);
+        });
+        list.appendChild(item);
+      }
+      line.appendChild(list);
+    }
+
+    // Restart (docs/connect-design.md): the only time the sidebar types into a terminal.
+    function outdatedSessions() {
+      return allSessions.filter(s =>
+        s.fwd && s.fwd.pluginOutdated && s.fwd.status === 'idle' && s.fwd.claudeSessionId);
+    }
+
+    function restartSessions(sessions, x, y, confirmAll = false) {
+      const typed = sessions.length === 1
+        ? `/exit\\nclaude --resume ${sessions[0].fwd.claudeSessionId}`
+        : '/exit\\nclaude --resume <its session id>';
+      const names = sessions.map(s => `• ${s.label || s.fwd.name || s.repo || s.path}`)
+        .join('\\n');
+      const showNotice = !fwdState?.restartNoticeSeen;
+      if (!confirmAll && !showNotice) {
+        sendRestart(sessions);
+        return;
+      }
+      const message = (confirmAll ? `Restart these sessions?\\n${names}\\n\\n` : '') +
+        `Agent Sidebar will type into ${sessions.length === 1 ? 'the tab' : 'each tab'}:` +
+        `\\n${typed}`;
+      const items = [['Cancel', () => {}], ['Restart', () => sendRestart(sessions)]];
+      if (showNotice) {
+        items.push(['Restart, and don\\'t show this again', () => {
+          fwdbuilderAction('restart-notice-seen');
+          sendRestart(sessions);
+        }]);
+      }
+      openMenu(items, x, y, message);
+    }
+
+    async function sendRestart(sessions) {
+      const status = document.getElementById('group-status');
+      status.textContent = sessions.length === 1
+        ? 'Restarting…' : `Restarting ${sessions.length} sessions…`;
+      try {
+        const result = await panelRequest('/api/restart', true, {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({sessions: sessions.map(s => s.id)}),
+        }, 60000);
+        const failed = result.data.results.filter(r => !r.ok);
+        const name = id => {
+          const s = sessions.find(row => row.id === id);
+          return s ? (s.label || s.fwd?.name || s.repo || 'Session') : 'Session';
+        };
+        status.textContent = failed.map(r => sessions.length === 1
+          ? `Not restarted: ${r.message}` : `${name(r.session)}: ${r.message}`).join('\\n');
+      } catch (error) {
+        status.textContent = 'Could not confirm the restart. Check the tab.';
+      }
+      await loadSessions();
+    }
+
+    async function openFwdbuilderUrl(url) {
+      try {
+        await panelRequest('/api/fwdbuilder', true, {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({action: 'open-url', url}),
+        });
+      } catch (error) {}
+    }
+
+    // Elsewhere also changes when panes open or close here.
+    setInterval(() => {
+      if (fwdState && fwdState.state === 'connected' && !document.hidden) loadFwdbuilder();
+    }, 10000);
 
     async function loadFwdbuilder() {
       try {
