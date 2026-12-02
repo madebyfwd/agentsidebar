@@ -1,4 +1,5 @@
-# Changed for agentsidebar (madebyfwd), 2026-12-02: renamed from iterm-agents to agentsidebar.
+# Changed for agentsidebar (madebyfwd), 2026-12-02: renamed from iterm-agents to agentsidebar;
+# added Connect to fwdbuilder.
 """HTML UI template for the Toolbelt WebView."""
 
 from __future__ import annotations
@@ -68,6 +69,19 @@ AGENT_MONITOR_HTML = """<!DOCTYPE html>
   .focus-hint[hidden] { display: none; }
   .connection-status { color: #d7ba7d; margin-bottom: 8px; font-size: 11px; }
   .connection-status[hidden], #group-status:empty { display: none; }
+  /* Optional fwdbuilder connection: one quiet line under the session count. */
+  #fwdbuilder {
+    display: flex; flex-wrap: wrap; gap: 4px 6px; align-items: baseline;
+    margin-top: 6px; font-size: 11px; color: #808080;
+  }
+  #fwdbuilder:empty { display: none; }
+  .fwd-link {
+    background: none; border: none; padding: 0; cursor: pointer;
+    font: inherit; color: #569cd6; text-align: left;
+  }
+  .fwd-link:hover { text-decoration: underline; }
+  .fwd-warn { color: #d7ba7d; }
+  .fwd-notice { flex-basis: 100%; color: #d7ba7d; }
   /* WebKit resolves :window-inactive from this WebView's own NSWindow, so the
      probe's scrollbar width reveals whether the panel's window is key. */
   #owner-probe {
@@ -368,6 +382,7 @@ AGENT_MONITOR_HTML = """<!DOCTYPE html>
   <div class="connection-status" id="group-status" role="status"></div>
   <div id="sessions"><div class="no-results">Loading sessions…</div></div>
   <div class="count" id="count"></div>
+  <div id="fwdbuilder" role="status"></div>
 
   <script>
     let allSessions = [];
@@ -1505,6 +1520,98 @@ AGENT_MONITOR_HTML = """<!DOCTYPE html>
       }
     }
 
+    // Optional fwdbuilder connection (docs/connect-design.md). The monitor
+    // talks to fwdbuilder; this page only shows its state and sends actions.
+    let fwdState = null;
+    function renderFwdbuilder(state) {
+      fwdState = state;
+      const line = document.getElementById('fwdbuilder');
+      line.replaceChildren();
+      if (!state) return;
+      const text = (value, className = '') => {
+        const span = document.createElement('span');
+        span.textContent = value;
+        if (className) span.className = className;
+        line.appendChild(span);
+      };
+      const link = (label, action, title = '') => {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'fwd-link';
+        button.textContent = label;
+        if (title) button.title = title;
+        button.addEventListener('click', (e) => {
+          e.stopPropagation();
+          fwdbuilderAction(action);
+        });
+        line.appendChild(button);
+      };
+      if (state.state === 'connecting') {
+        text(`Approve in your browser… (code ${state.code})`);
+        link('Cancel', 'cancel');
+      } else if (state.state === 'connected') {
+        link(`fwdbuilder · ${state.spaceName || 'connected'}`, 'open',
+          'Open fwdbuilder. Right-click to disconnect.');
+        if (state.unreachable) text('unreachable', 'fwd-warn');
+      } else if (state.state === 'disconnected') {
+        text('Disconnected from fwdbuilder ·');
+        link('Connect again', 'connect');
+      } else if (!state.hidden) {
+        link('Connect to fwdbuilder', 'connect',
+          'Group sessions by app and see their status in fwdbuilder. Right-click to hide.');
+      }
+      if (state.notice) text(state.notice, 'fwd-notice');
+    }
+
+    async function loadFwdbuilder() {
+      try {
+        renderFwdbuilder((await panelRequest('/api/fwdbuilder', true)).data);
+      } catch (error) {
+        // An older monitor has no fwdbuilder route; keep the line empty.
+      }
+    }
+
+    async function fwdbuilderAction(action) {
+      try {
+        const result = await panelRequest('/api/fwdbuilder', true, {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({action}),
+        }, 30000);
+        renderFwdbuilder(result.data);
+      } catch (error) {
+        renderFwdbuilder({...(fwdState || {state: 'not_connected'}),
+          notice: 'The sidebar could not do that. Try again.'});
+      }
+    }
+
+    document.getElementById('fwdbuilder').addEventListener('contextmenu', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (!fwdState) return;
+      if (fwdState.state === 'connected') {
+        openMenu([
+          ['Open fwdbuilder', () => fwdbuilderAction('open')],
+          ['Disconnect', () => openMenu([
+            ['Disconnect', () => fwdbuilderAction('disconnect')],
+            ['Keep connected', () => {}],
+          ], e.clientX, e.clientY, 'Disconnect this Mac from fwdbuilder?')],
+        ], e.clientX, e.clientY);
+      } else if (fwdState.state === 'connecting') {
+        openMenu([['Cancel', () => fwdbuilderAction('cancel')]], e.clientX, e.clientY);
+      } else {
+        openMenu([['Hide this link', () => fwdbuilderAction('hide')]], e.clientX, e.clientY);
+      }
+    });
+
+    // A hidden "Connect to fwdbuilder" link comes back from the header's menu.
+    document.querySelector('.header')?.addEventListener('contextmenu', (e) => {
+      if (!fwdState || !fwdState.hidden || fwdState.state === 'connected') return;
+      e.preventDefault();
+      openMenu([['Show Connect to fwdbuilder', () => fwdbuilderAction('show')]],
+        e.clientX, e.clientY);
+    });
+
     function connectEvents() {
       if (eventsSource) eventsSource.close();
       const scheme = window.location.protocol === 'https:' ? 'wss://' : 'ws://';
@@ -1534,6 +1641,13 @@ AGENT_MONITOR_HTML = """<!DOCTYPE html>
       });
       es.addEventListener('sessions-changed', () => {
         if (eventsSource === es) loadSessions();
+      });
+      es.addEventListener('fwdbuilder-changed', (e) => {
+        if (eventsSource === es) renderFwdbuilder(JSON.parse(e.data));
+      });
+      // Catch up on changes missed while the event stream was down.
+      es.addEventListener('open', () => {
+        if (eventsSource === es) loadFwdbuilder();
       });
       // Application acknowledgements establish JS responsiveness, not GPU
       // health. Hidden/suspended pages are never assumed to be broken.

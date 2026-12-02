@@ -141,14 +141,32 @@ claude.ai when Remote Control is on, else its app's page on fwdbuilder.com
 (the fwdbuilder home when the session has no app).
 Ended sessions are not listed. The line is hidden when there are none.
 
-## Restart (D-034, to design with Martin)
+## Restart (D-034 and its amendment; rules approved by Martin, 2026-12-02)
 
-A Restart button per session and a "Restart all idle sessions" button. Restart
-types `/exit` into the session's pane, then `claude --resume <claudeSessionId>`.
-Only while the session is `idle` (your turn); greyed out otherwise. This is the
-first thing the sidebar types into a terminal, so D-033's "starts nothing" no
-longer holds for it. To work out: the button's look, the wait between `/exit`
-and the resume command, and the checks just before typing.
+A Restart button per session and a "Restart all idle sessions" button. This is
+the first thing the sidebar types into a terminal. fwdbuilder access stays
+read-only; the typing happens on the Mac, in the person's own terminal.
+
+Safety rules (D-034 amendment, 2026-12-02):
+
+1. Only on the person's click. Nothing from fwdbuilder can make the sidebar
+   type. `claudeSessionId` is the only value from fwdbuilder that is typed:
+   it must match `^[A-Za-z0-9-]{1,64}$`, and a transcript with that id should
+   exist in Claude Code's projects folder on this Mac.
+2. The pane is checked at the moment of the click, not only fwdbuilder's
+   status (which can be seconds old): Claude must be at its prompt with an
+   empty composer. Otherwise nothing is typed and the panel says why.
+3. Always exactly two lines: `/exit`, then `claude --resume <id>` once the
+   shell prompt is back. Nothing else, ever.
+4. The first Restart shows the exact text it will type, with "Don't show this
+   again".
+5. "Restart all idle sessions" always confirms, listing the sessions.
+6. README: a short "What Agent Sidebar types into your terminal" section.
+
+Still to settle with Martin: the button's look, how to detect "shell prompt is
+back" (and how long to wait before giving up), and whether "Restart all idle
+sessions" targets only sessions with `pluginOutdated`, with a "Restart for
+update" mark on those cards (fwdbuilder's suggestion).
 
 ## Testing
 

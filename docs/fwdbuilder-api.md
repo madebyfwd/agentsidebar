@@ -148,7 +148,7 @@ Teammates' sessions are not included.
   it never said. `pluginOutdated`: `true` when that is older than the latest
   release (the same test as fwdbuilder's home banner and Restart sessions
   page), never for an ended session. For showing which sessions need a
-  restart. Coming with Martin's next fwdbuilder push.
+  restart. Live on production.
 - `appId`: as fwdbuilder placed it; `null` means Unsorted. Wins over the
   sidebar's own repo match for that pane. In Elsewhere, a session with an
   `appId` links to that app's page; with `null` it links to the fwdbuilder

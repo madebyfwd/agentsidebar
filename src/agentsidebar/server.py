@@ -1,4 +1,5 @@
-# Changed for agentsidebar (madebyfwd), 2026-12-02: renamed from iterm-agents to agentsidebar.
+# Changed for agentsidebar (madebyfwd), 2026-12-02: renamed from iterm-agents to agentsidebar;
+# added Connect to fwdbuilder.
 """Web server and iTerm2 integration for the agent monitor."""
 
 from __future__ import annotations
@@ -27,6 +28,7 @@ import iterm2.tool
 from aiohttp import web
 
 from agentsidebar.detector import detect_agents
+from agentsidebar.fwdbuilder import FwdbuilderConnection
 from agentsidebar.git_info import get_git_info
 from agentsidebar.models import AgentInfo, AgentState, AgentType, GitInfo, SessionGroup, SessionRow
 from agentsidebar.recovery import register_panel
@@ -91,11 +93,14 @@ class AgentMonitorServer:
         connection: iterm2.connection.Connection,
         port: int = DEFAULT_PORT,
         host: str = DEFAULT_HOST,
+        fwdbuilder: FwdbuilderConnection | None = None,
     ) -> None:
         """Store config and scan state; nothing connects until start()."""
         self.connection = connection
         self.host = host
         self.port = port
+        # Optional; touches neither disk nor network until start() or a panel action.
+        self.fwdbuilder = fwdbuilder or FwdbuilderConnection(on_change=self._fwdbuilder_changed)
         # SSE and WebSocket panels share routing and window ownership.
         self._sse_clients: weakref.WeakSet[web.StreamResponse] = weakref.WeakSet()
         self._sse_window_ids: weakref.WeakKeyDictionary[web.StreamResponse, str] = (
@@ -141,6 +146,7 @@ class AgentMonitorServer:
         self._scan_started_at: float | None = None
         self._monitor_states: dict[str, str] = {}
         self._health_task: asyncio.Task[None] | None = None
+        self._fwdbuilder_task: asyncio.Task[None] | None = None
         self._panel_health: weakref.WeakKeyDictionary[web.StreamResponse, dict[str, Any]] = (
             weakref.WeakKeyDictionary()
         )
@@ -168,6 +174,8 @@ class AgentMonitorServer:
         app.router.add_get("/api/events", self._handle_sse)
         app.router.add_get("/api/ws", self._handle_ws)
         app.router.add_get("/api/diagnostics", self._handle_diagnostics)
+        app.router.add_get("/api/fwdbuilder", self._handle_fwdbuilder_state)
+        app.router.add_post("/api/fwdbuilder", self._handle_fwdbuilder_action)
 
         runner = web.AppRunner(app)
         self._runner = runner
@@ -188,6 +196,9 @@ class AgentMonitorServer:
         self._health_task = asyncio.create_task(
             self._supervise_monitor("panels", self._monitor_panel_health)
         )
+        self._fwdbuilder_task = asyncio.create_task(
+            self._supervise_monitor("fwdbuilder", self.fwdbuilder.run)
+        )
 
     async def stop(self) -> None:
         """Cancel workers and close clients before releasing the listening port."""
@@ -206,12 +217,14 @@ class AgentMonitorServer:
                 self._focus_worker_task,
                 self._focus_refresh_task,
                 self._scan_refresh_task,
+                self._fwdbuilder_task,
             )
             if task is not None
         )
         for task in tasks:
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
+        await self.fwdbuilder.close()
         for client in list(self._sse_clients):
             if isinstance(client, web.WebSocketResponse):
                 await client.close()
@@ -732,6 +745,39 @@ class AgentMonitorServer:
         return web.Response(
             text=AGENT_MONITOR_HTML, content_type="text/html", headers={"Cache-Control": "no-store"}
         )
+
+    async def _fwdbuilder_changed(self) -> None:
+        await self._broadcast_sse("fwdbuilder-changed", self.fwdbuilder.public_state())
+
+    async def _handle_fwdbuilder_state(self, request: web.Request) -> web.Response:
+        """The bottom line's state: never the key."""
+        return web.json_response(self.fwdbuilder.public_state())
+
+    async def _handle_fwdbuilder_action(self, request: web.Request) -> web.Response:
+        """Connect, cancel, disconnect, hide, show or open; only from the panel itself."""
+        # JSON plus the origin check keeps other local pages from driving this.
+        if request.headers.get("Origin") != self.url.rstrip("/"):
+            raise web.HTTPForbidden(text="Requests must come from Agent Sidebar")
+        if request.content_type != "application/json":
+            raise web.HTTPUnsupportedMediaType()
+        try:
+            data = await request.json()
+        except ValueError as error:
+            raise web.HTTPBadRequest(text="Invalid JSON") from error
+        action = data.get("action") if isinstance(data, dict) else None
+        connection = self.fwdbuilder
+        actions: dict[str, Callable[[], Coroutine[Any, Any, None]]] = {
+            "connect": connection.connect,
+            "cancel": connection.cancel,
+            "disconnect": connection.disconnect,
+            "hide": lambda: connection.set_hidden(True),
+            "show": lambda: connection.set_hidden(False),
+            "open": connection.open_home,
+        }
+        if not isinstance(action, str) or action not in actions:
+            raise web.HTTPBadRequest(text="Unknown action")
+        await actions[action]()
+        return web.json_response(connection.public_state())
 
     async def _handle_diagnostics(self, request: web.Request) -> web.Response:
         """Local transport counts, without session names or terminal content."""

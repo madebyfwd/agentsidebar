@@ -1,4 +1,5 @@
-# Changed for agentsidebar (madebyfwd), 2026-12-02: renamed from iterm-agents to agentsidebar.
+# Changed for agentsidebar (madebyfwd), 2026-12-02: renamed from iterm-agents to agentsidebar;
+# added Connect to fwdbuilder.
 """Exercise the embedded panel script without adding a browser dependency."""
 
 import json
@@ -704,4 +705,85 @@ assert.ok(element('count').textContent.includes('0 done'));
         capture_output=True,
         check=True,
         timeout=10,
+    )
+
+
+def test_fwdbuilder_line_shows_each_connection_state() -> None:
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("Node.js is needed to exercise the panel JavaScript")
+    script = AGENT_MONITOR_HTML.split("<script>", 1)[1].split("</script>", 1)[0]
+    result = subprocess.run(
+        [node, "-e", r"""
+const assert = require('node:assert/strict');
+const vm = require('node:vm');
+const script = JSON.parse(require('node:fs').readFileSync(0, 'utf8'));
+function element(tag = 'div') {
+  return {
+    tagName: tag, children: [], dataset: {}, style: {setProperty() {}}, listeners: {},
+    value: '', innerHTML: '', textContent: '', className: '', title: '',
+    appendChild(child) { this.children.push(child); return child; },
+    replaceChildren() { this.children = []; },
+    addEventListener(name, fn) { (this.listeners[name] ||= []).push(fn); },
+    setAttribute() {}, focus() {}, select() {}, querySelector: () => null,
+    get text() { return this.children.map(c => c.textContent).join(' '); },
+  };
+}
+const elements = new Map();
+const posts = [];
+const document = {
+  styleSheets: [], hasFocus: () => false, addEventListener() {},
+  querySelectorAll: () => [], querySelector: () => null,
+  createElement: tag => element(tag),
+  getElementById(id) {
+    if (!elements.has(id)) elements.set(id, element());
+    return elements.get(id);
+  },
+};
+const context = vm.createContext({
+  document, Date, AbortController, clearTimeout() {}, setInterval() {}, setTimeout() {},
+  window: {name: '', location: {protocol: 'http:', host: 'panel'}, addEventListener() {}},
+  WebSocket: class { close() {} },
+  fetch(url, options = {}) {
+    if (options.method === 'POST') posts.push([url, JSON.parse(options.body)]);
+    return new Promise(() => {});
+  },
+});
+vm.runInContext(script, context);
+const line = () => document.getElementById('fwdbuilder');
+const render = state => vm.runInContext(`renderFwdbuilder(${JSON.stringify(state)})`, context);
+const base = {code: '', spaceName: '', hidden: false, unreachable: false, notice: ''};
+
+render({...base, state: 'not_connected'});
+assert.equal(line().text, 'Connect to fwdbuilder');
+line().children[0].listeners.click[0]({stopPropagation() {}});
+assert.deepEqual(posts.pop(), ['/api/fwdbuilder', {action: 'connect'}]);
+
+render({...base, state: 'not_connected', hidden: true});
+assert.equal(line().text, '', 'a hidden link shows nothing');
+
+render({...base, state: 'connecting', code: 'ABCD-1234'});
+assert.equal(line().text, 'Approve in your browser… (code ABCD-1234) Cancel');
+
+render({...base, state: 'connected', spaceName: 'madebyfwd', hidden: true});
+assert.equal(line().text, 'fwdbuilder · madebyfwd', 'hiding never hides a connection');
+
+render({...base, state: 'connected', spaceName: 'madebyfwd', unreachable: true});
+assert.equal(line().text, 'fwdbuilder · madebyfwd unreachable');
+
+render({...base, state: 'disconnected'});
+assert.equal(line().text, 'Disconnected from fwdbuilder · Connect again');
+
+render({...base, state: 'not_connected', notice: 'The code expired.'});
+assert.equal(line().text, 'Connect to fwdbuilder The code expired.');
+console.log('DONE fwdbuilder line');
+"""],
+        input=json.dumps(script),
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+    assert result.returncode == 0 and result.stdout.strip() == "DONE fwdbuilder line", (
+        result.stdout + result.stderr
     )

@@ -17,6 +17,8 @@ Changes in agentsidebar (madebyfwd):
   and toolbelt panel id `dev.agentsidebar.monitor`) so it can run beside
   iterm-agents and it2ag. The panel is titled "Agent Sidebar", and the
   upstream promo image was removed.
+- 2026-12-02: Added the optional "Connect to fwdbuilder" (src/agentsidebar/fwdbuilder.py
+  and the panel's bottom line), per docs/connect-design.md.
 
 Each file changed in agentsidebar carries a note at its top saying so, with
 the date of the change, as section 2(a) of the GPL asks.
