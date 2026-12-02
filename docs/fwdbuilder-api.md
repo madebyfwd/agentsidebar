@@ -20,7 +20,14 @@ apps on the Mac, using the lists below.
 4. `GET /api/sidebar/me` with `Authorization: Bearer KEY` answers
    `{"spaceName"}`, or 401 once disconnected.
 
-The key works only on `/api/sidebar/*` routes and only reads.
+5. `DELETE /api/sidebar/me` with the key removes that key in fwdbuilder
+   (`204`; a bare request, no body needed); after that every call with that key
+   answers `401`. A plugin key gets `403`, a sign-in cookie `401`. The sidebar's Disconnect
+   calls it, then forgets the key on the Mac. Approved by Martin on
+   2026-12-02.
+
+The key works only on `/api/sidebar/*` routes and only reads, except that it
+can remove itself.
 
 ## 2. Plugin change (agreed)
 
@@ -109,6 +116,9 @@ Teammates' sessions are not included.
     {
       "id": "uuid",
       "itermSessionId": "B6423612-DB73-417C-9880-E4017CE42464",
+      "claudeSessionId": "0f8b2c1e-… or null",
+      "pluginVersion": "0.11.0 or null",
+      "pluginOutdated": false,
       "appId": "uuid or null",
       "status": "running | waiting | idle | ended",
       "statusAt": "2026-12-02T15:04:05Z",
@@ -130,6 +140,15 @@ Teammates' sessions are not included.
   is `null`, so sessions in panes on this Mac also show under Elsewhere. That
   is accepted: only Martin has the plugin today, and it ends once he updates
   it.
+- `claudeSessionId`: Claude Code's own session id, for the Restart button
+  (D-034). Given only when it is letters, digits and dashes, since it is typed
+  into a terminal; `null` means no Restart. The sidebar checks the same
+  pattern again before typing it. Live on production.
+- `pluginVersion`: the fwdbuilder plugin version the session runs; `null` if
+  it never said. `pluginOutdated`: `true` when that is older than the latest
+  release (the same test as fwdbuilder's home banner and Restart sessions
+  page), never for an ended session. For showing which sessions need a
+  restart. Coming with Martin's next fwdbuilder push.
 - `appId`: as fwdbuilder placed it; `null` means Unsorted. Wins over the
   sidebar's own repo match for that pane. In Elsewhere, a session with an
   `appId` links to that app's page; with `null` it links to the fwdbuilder
@@ -145,8 +164,7 @@ Teammates' sessions are not included.
   while on.
 - `url`: always `null` for now.
 
-Not needed: transcript path, worktree path, external (Claude Code) session id,
-plugin version, start and end times.
+Not needed: transcript path, worktree path, start and end times.
 
 ## 5. How often, and errors
 

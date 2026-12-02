@@ -1,0 +1,182 @@
+# Design: Connect to fwdbuilder
+
+Status: approved by Martin to start building, 2026-12-02. Matches fwdbuilder's final
+`/api/sidebar/*` API (built, not deployed yet). Decision: D-033 in fwdbuilder.
+API: [fwdbuilder-api.md](fwdbuilder-api.md).
+
+## Goal
+
+agentsidebar keeps working fully on its own. A person who uses fwdbuilder can
+connect it, and the panel then:
+
+- groups sessions by fwdbuilder app instead of by repo;
+- shows fwdbuilder's status and details on Claude Code cards;
+- lists their sessions in iTerm2 on their other Macs in one collapsed line;
+- links to fwdbuilder.com (app headings, the connect link).
+
+Not in scope: starting, stopping or sending anything to sessions; changing
+anything in fwdbuilder (the key is read-only); teammates' sessions; any
+terminal other than iTerm2.
+
+## What leaves the Mac
+
+Only requests to fwdbuilder, and only these:
+
+- When connecting: the Mac's name (so it is recognizable in fwdbuilder's list
+  of connected Macs), and the code and poll secret fwdbuilder handed out.
+- After that: `GET` requests with the key. Nothing in their URLs or bodies
+  comes from the Mac.
+
+Screen text, processes, transcripts, folder paths and repo remotes never leave
+the Mac. Matching repos and panes to apps happens locally. Not connected, the
+sidebar makes no network requests at all, as today.
+
+## Connecting and disconnecting
+
+The panel's bottom line shows the connection, in one of four states:
+
+| State | Bottom line | Actions |
+| --- | --- | --- |
+| Not connected | "Connect to fwdbuilder" | Click: start connecting. Right-click: Hide. |
+| Connecting | "Approve in your browser… (code ABCD)" | Cancel |
+| Connected | "fwdbuilder · <space name>" | Click: open fwdbuilder.com. Right-click: Disconnect |
+| Disconnected by fwdbuilder | "Disconnected from fwdbuilder · Connect again" | Same as not connected |
+
+Connecting follows the agreed flow: `connect/start` with `kind: "sidebar"`,
+open `/connect?code=…` in the default browser, poll `connect/poll` every 2
+seconds until approved or expired (10 minutes), then `GET /api/sidebar/me` to
+read the space name. Expired or cancelled returns to "Not connected".
+
+- **Hide** removes the line for good on this Mac; it comes back from the
+  panel's menu (a "Connect to fwdbuilder" item) so it is never lost.
+- **Disconnect** calls `DELETE /api/sidebar/me`, which removes the key in
+  fwdbuilder, then forgets it on this Mac. If fwdbuilder can't be reached, the
+  key is still forgotten here, and the panel says to remove it in fwdbuilder's
+  settings.
+- A `401` on any call means the key was removed in fwdbuilder: the sidebar
+  forgets it and shows "Disconnected from fwdbuilder".
+
+**Where the key is kept:** `~/.config/agentsidebar/fwdbuilder.json`,
+readable only by the user (file 0600 in a 0700 folder), holding the server
+address, key and space name. Never logged, never sent to the panel's web page.
+
+**Server address:** `https://app.fwdbuilder.com`. The environment variable
+`AGENTSIDEBAR_FWDBUILDER_URL` overrides it, for local testing (and staging once fwdbuilder has one).
+
+**Opening links:** the panel runs inside iTerm2, so a plain link would open
+inside the narrow panel. The panel asks the local monitor to open the link,
+and the monitor runs macOS `open` with it. The monitor only opens `https`
+addresses on fwdbuilder's server or claude.ai, and only for requests from the
+panel itself (the same origin check the close action uses today).
+
+## Fetching
+
+The monitor (Python), not the panel's web page, talks to fwdbuilder:
+
+- **Sessions:** every 5 seconds while at least one panel is open.
+- **Apps:** every 5 minutes, right after connecting, and when a session
+  names an `appId` the sidebar doesn't know yet.
+- Both send `If-None-Match` and treat `304` as "unchanged".
+- Network errors and `5xx`: retry with growing waits (5 s up to 2 minutes).
+  `429`: wait for `Retry-After`.
+
+**When fwdbuilder can't be reached** for more than 30 seconds, the panel goes
+back to its own detection and repo sections, and the bottom line says
+"fwdbuilder unreachable". It switches back by itself.
+
+## Grouping by app
+
+When connected and the app list is loaded, sections are apps, in fwdbuilder's
+`order` (re-sorted on every fetch, since it changes as work moves). Each
+pane's app:
+
+1. For a Claude Code pane fwdbuilder knows: the session's `appId`.
+2. Otherwise, its repo matched locally: the repo's `origin` remote
+   normalized and compared with each app's remotes, else the longest app
+   folder that contains the repo.
+3. Otherwise no app: the pane stays in a plain repo section, listed after the
+   app sections.
+
+- The app heading shows the app's name and opens its page on fwdbuilder.com.
+- A card shows its repo name only when its app has more than one repo.
+- Worktrees still join their main repo, so they land in the same app.
+- Custom groups keep working inside app sections. A group still holds
+  sessions of one repo only, as today.
+- Collapse, reorder and search work on app sections as they do on repo
+  sections; search also matches the app name.
+
+## Claude Code cards
+
+When a pane matches a fwdbuilder session (same iTerm2 session UUID, compared
+without regard to case), fwdbuilder's details replace or add to the sidebar's
+own:
+
+- **Status**, from fwdbuilder instead of the sidebar's detection:
+  - `running` → running.
+  - `waiting` → a new "needs OK" mark, in a color of its own.
+  - `idle` → idle; a change from running to idle shows **done** until you click
+    the card, as today.
+  - `ended` → ended (usually the pane closes soon after).
+- **Title:** the session `name` when there is one.
+- **Second line:** `workingOn`.
+- **Roadmap item:** its title, small; click opens it on fwdbuilder.com.
+- **Remote Control:** a small "RC" mark when on; click opens the session on
+  claude.ai.
+
+Panes fwdbuilder doesn't know keep the sidebar's own detection, as today,
+whatever the agent. Until the fwdbuilder plugin's next version is installed,
+no session carries a pane id: every pane keeps its own detection, grouping by
+app still works, and all sessions show under Elsewhere.
+
+## Elsewhere
+
+Sessions whose pane id matches no pane in this Mac's iTerm2 (the person's
+other Mac), and sessions with no pane id (another terminal, the cloud, or an
+older plugin), go in one line at the bottom, collapsed by default:
+"2 sessions elsewhere · 1 needs OK". Until the plugin's next version is
+installed every session has no pane id, so panes on this Mac also show here;
+accepted, since only Martin has the plugin today. Opened,
+it lists each with its app, name and status. Clicking one opens it on
+claude.ai when Remote Control is on, else its app's page on fwdbuilder.com
+(the fwdbuilder home when the session has no app).
+Ended sessions are not listed. The line is hidden when there are none.
+
+## Restart (D-034, to design with Martin)
+
+A Restart button per session and a "Restart all idle sessions" button. Restart
+types `/exit` into the session's pane, then `claude --resume <claudeSessionId>`.
+Only while the session is `idle` (your turn); greyed out otherwise. This is the
+first thing the sidebar types into a terminal, so D-033's "starts nothing" no
+longer holds for it. To work out: the button's look, the wait between `/exit`
+and the resume command, and the checks just before typing.
+
+## Testing
+
+- Unit tests with a fake fwdbuilder server (aiohttp test server): the connect
+  flow (approved, expired, cancelled), `401`, `429`, `304`, unreachable
+  server, and that no request carries data from the Mac.
+- Remote normalization against the examples in the API document.
+- App matching: remote, folder (`~/…` and `/Users/…`), longest folder,
+  worktrees, no match.
+- Panel tests (the existing JavaScript tests): the four bottom-line states,
+  app sections, repo name only for multi-repo apps, the Elsewhere line.
+- By hand against app.fwdbuilder.com once the `/api/sidebar/*` routes are
+  live (fwdbuilder has no staging yet, D-030; a push to its main deploys to
+  production).
+
+## Build order
+
+1. Connect and disconnect (bottom line, key file, `/api/sidebar/me`).
+2. Apps: fetch, local matching, app sections.
+3. Sessions: fetch, card details, Elsewhere.
+4. README: drop "coming soon".
+
+Steps 1 and 2 need only the connect routes and `/api/sidebar/apps`.
+
+## Settled
+
+- Disconnect removes the key in fwdbuilder too (`DELETE /api/sidebar/me`),
+  approved by Martin on 2026-12-02.
+- fwdbuilder records a status only when it changes, so an idle session can
+  keep an old `statusAt` for hours. The sidebar trusts fwdbuilder's status as
+  long as its last fetch succeeded, not by the age of `statusAt`.

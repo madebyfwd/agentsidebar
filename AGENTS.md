@@ -11,4 +11,4 @@ After editing `src/agentsidebar/`, the Agent Sidebar panel keeps running the old
    pkill -f 'bin/agentsidebar$'
    nohup ~/.local/share/agentsidebar/venv/bin/agentsidebar >/tmp/agentsidebar.log 2>&1 &
    ```
-   Check with `ps -axo pid,command | grep '[i]term-agents'`. The old process may run from the repo's `.venv` instead of the installed copy; the `pkill` pattern covers both.
+   Check with `ps -axo pid,command | grep '[a]gentsidebar'`. The old process may run from the repo's `.venv` instead of the installed copy; the `pkill` pattern covers both.
