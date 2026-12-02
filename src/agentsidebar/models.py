@@ -59,6 +59,7 @@ class GitInfo:
     repo: str
     branch: str
     root_repo: str
+    remote: str = ""  # the origin remote, as configured; never leaves the Mac
 
 
 class _SessionMetadata(TypedDict):
@@ -98,3 +99,7 @@ class SessionRow(_SessionMetadata, total=False):
     group_position: int
     # fwdbuilder's details for a Claude Code pane it knows (docs/connect-design.md).
     fwd: dict[str, Any]
+    # The repo's origin remote, kept in the monitor to match fwdbuilder apps.
+    repo_remote: str
+    # The panel section: a fwdbuilder app, else the repo (docs/connect-design.md).
+    section: dict[str, Any]

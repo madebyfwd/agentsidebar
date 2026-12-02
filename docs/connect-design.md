@@ -87,8 +87,12 @@ back to its own detection and repo sections, and the bottom line says
 ## Grouping by app
 
 When connected and the app list is loaded, sections are apps, in fwdbuilder's
-`order` (re-sorted on every fetch, since it changes as work moves). Each
-pane's app:
+`order` when they first appear. After that nothing moves on its own (Martin,
+2026-12-02): a "Sort like fwdbuilder" button (⇅, also in an app heading's
+right-click menu) puts the apps back in fwdbuilder's order and, once, sorts
+the sessions in each app: "needs OK" first, then the latest status change.
+Sessions otherwise stay where the person drags them; headings move with
+Move up / Move down. Each pane's app:
 
 1. For a Claude Code pane fwdbuilder knows: the session's `appId`.
 2. Otherwise, its repo matched locally: the repo's `origin` remote

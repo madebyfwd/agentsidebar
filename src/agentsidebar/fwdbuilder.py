@@ -71,6 +71,8 @@ def parse_sessions(data: object) -> list[dict[str, Any]]:
                 "pane": pane.upper() if isinstance(pane, str) and PANE_ID.fullmatch(pane) else None,
                 "appId": _text(raw.get("appId"), 64) or None,
                 "status": raw["status"],
+                # ISO 8601 time of the last status change; only compared, never shown.
+                "statusAt": _text(raw.get("statusAt"), 40),
                 "name": _text(raw.get("name"), 80),
                 "workingOn": _text(raw.get("workingOn"), 80),
                 "branch": _text(raw.get("branch"), 200),
@@ -86,18 +88,59 @@ def parse_sessions(data: object) -> list[dict[str, Any]]:
     return sessions
 
 
+def normalize_remote(raw: str) -> str:
+    """fwdbuilder's remote normalization, from docs/fwdbuilder-api.md (no shared code).
+
+    `git@github.com:A/B.git`, `https://github.com/a/b.git` and
+    `https://github.com/a/b` all become `github.com/a/b`.
+    """
+    text = raw.strip()
+    scp = re.fullmatch(r"[^/@:\s]+@([^/:\s]+):(.+)", text)
+    if scp and "://" not in text:
+        text = f"{scp.group(1)}/{scp.group(2)}"
+    else:
+        text = re.sub(r"^[A-Za-z][A-Za-z0-9+.-]*://", "", text)
+        text = re.sub(r"^[^/@]*@", "", text)
+    text = text.rstrip("/")
+    if text.lower().endswith(".git"):
+        text = text[:-4]
+    return text.lower()
+
+
+def _folder(raw: object) -> str | None:
+    """An app's folder as an absolute path: `~/…` is expanded, others must be absolute."""
+    text = _text(raw, 1024)
+    if text.startswith("~/") or text == "~":
+        text = str(Path.home()) + text[1:]
+    if not text.startswith("/"):
+        return None
+    return os.path.normpath(text)
+
+
 def parse_apps(data: object) -> dict[str, dict[str, Any]]:
-    """fwdbuilder's /api/sidebar/apps by id: name, page and home order."""
+    """fwdbuilder's /api/sidebar/apps by id: name, page, home order and code links."""
     items = data.get("apps") if isinstance(data, dict) else None
     apps: dict[str, dict[str, Any]] = {}
     for raw in items[:500] if isinstance(items, list) else []:
         if not isinstance(raw, dict) or not _text(raw.get("id"), 64):
             continue
         order = raw.get("order")
+        repos = []
+        for link in raw.get("repos", [])[:50] if isinstance(raw.get("repos"), list) else []:
+            if not isinstance(link, dict):
+                continue
+            remote = _text(link.get("remote"), 300)
+            repos.append(
+                {
+                    "remote": normalize_remote(remote) if remote else None,
+                    "path": _folder(link.get("path")),
+                }
+            )
         apps[_text(raw["id"], 64)] = {
             "name": _text(raw.get("name"), 80),
             "url": _https(raw.get("url")),
             "order": order if isinstance(order, int) and not isinstance(order, bool) else 10_000,
+            "repos": repos,
         }
     return apps
 

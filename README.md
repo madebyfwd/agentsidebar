@@ -51,13 +51,13 @@ curl -fsSL https://raw.githubusercontent.com/madebyfwd/agentsidebar/main/install
 
 ## 可选：连接 fwdbuilder
 
-> 即将推出：正在开发中。
-
 agentsidebar 可以完全独立使用。如果你在用 [fwdbuilder](https://fwdbuilder.com)，连接后可以：
 
 - 按 fwdbuilder 空间里的应用为会话分组；
 - 为 Claude Code 会话显示 fwdbuilder 的状态：等待你确认、轮到你、正在做什么、对应的路线图条目，以及 Remote Control 是否开启（需要在 Claude Code 中安装 fwdbuilder 插件）；
 - 点击应用标题，打开它在 fwdbuilder.com 上的页面。
+- 按 fwdbuilder 排序（⇅）：应用按 fwdbuilder 的顺序排列，每个应用内等待你确认的会话在前，其余按最近变化排列。之后不会自动移动；右键点击应用标题可移动它。
+- 在面板底部一行中查看其他地方的会话（其他终端、云端或另一台 Mac）。
 
 连接方法：点击面板底部的 **Connect to fwdbuilder**，浏览器会打开 fwdbuilder 页面，批准这台 Mac 即可。侧边栏会获得自己的只读密钥：只能读取你的应用和会话，不能做任何修改。它会出现在 fwdbuilder 设置里的已连接 Mac 列表中，可以随时断开。不用 fwdbuilder？可以在面板中隐藏这个链接。
 

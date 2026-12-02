@@ -1,4 +1,5 @@
-# Changed for agentsidebar (madebyfwd), 2026-12-02: renamed from iterm-agents to agentsidebar.
+# Changed for agentsidebar (madebyfwd), 2026-12-02: renamed from iterm-agents to agentsidebar;
+# reads the origin remote for matching fwdbuilder apps.
 """Best-effort Git metadata and worktree grouping for session directories."""
 
 from __future__ import annotations
@@ -45,6 +46,12 @@ def get_git_info(path: str) -> GitInfo:
             # Use the main repo's name, not the worktree directory name
             repo_name = os.path.basename(root_repo)
 
-        return GitInfo(repo=repo_name, branch=branch, root_repo=root_repo)
+        # Read from the repo's own config, for matching fwdbuilder apps on this Mac.
+        remote = ""
+        try:
+            remote = str(repo.remotes.origin.url)
+        except Exception:
+            remote = ""
+        return GitInfo(repo=repo_name, branch=branch, root_repo=root_repo, remote=remote)
     except Exception:
         return empty

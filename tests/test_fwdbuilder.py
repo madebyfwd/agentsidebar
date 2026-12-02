@@ -20,6 +20,7 @@ from agentsidebar.fwdbuilder import (
     Stored,
     clean_mac_name,
     load_stored,
+    normalize_remote,
     parse_apps,
     parse_sessions,
     save_stored,
@@ -391,8 +392,8 @@ def test_parse_apps() -> None:
         }
     )
     assert apps == {
-        "a": {"name": "fwdsignal", "url": "https://x.example/a", "order": 2},
-        "b": {"name": "b", "url": None, "order": 10_000},
+        "a": {"name": "fwdsignal", "url": "https://x.example/a", "order": 2, "repos": []},
+        "b": {"name": "b", "url": None, "order": 10_000, "repos": []},
     }
 
 
@@ -682,4 +683,181 @@ async def test_restart_route_only_from_the_panel(sessions_fake: Any, tmp_path: P
     )
     with pytest.raises(web.HTTPForbidden):
         await server._handle_restart(request)
+    await connection.close()
+
+
+def test_normalize_remote_matches_the_contract_examples() -> None:
+    for raw in (
+        "git@github.com:A/B.git",
+        "https://github.com/a/b.git",
+        "https://github.com/a/b",
+        " https://user@github.com/a/b/ ",
+        "ssh://git@github.com/A/B.GIT",
+    ):
+        assert normalize_remote(raw) == "github.com/a/b", raw
+
+
+def apps_payload() -> dict[str, Any]:
+    return {
+        "apps": [
+            {
+                "id": "sig",
+                "name": "fwdsignal",
+                "url": "https://app.fwdbuilder.com/apps/sig",
+                "order": 1,
+                "repos": [{"remote": "github.com/madebyfwd/fwdsignal", "path": None}],
+            },
+            {
+                "id": "dev",
+                "name": "Dev folder",
+                "url": None,
+                "order": 2,
+                "repos": [{"remote": None, "path": "~/Dev"}],
+            },
+            {
+                "id": "notes",
+                "name": "notes",
+                "url": None,
+                "order": 0,
+                "repos": [
+                    {"remote": None, "path": "~/Dev/notes"},
+                    {"remote": "github.com/me/notes-api", "path": None},
+                ],
+            },
+        ]
+    }
+
+
+async def test_sections_follow_apps_and_sort_once(sessions_fake: Any, tmp_path: Path) -> None:
+    from agentsidebar.server import AgentMonitorServer
+
+    connection, _, _ = connected(sessions_fake, tmp_path)
+    connection._apps = parse_apps(apps_payload())
+    sessions_fake.sessions = [
+        session(status="idle", statusAt="2026-12-02T10:00:00Z"),
+        session(
+            id="s2",
+            itermSessionId="22222222-0000-0000-0000-000000000000",
+            status="waiting",
+            statusAt="2026-12-02T09:00:00Z",
+            appId="sig",
+        ),
+        session(
+            id="s3",
+            itermSessionId="33333333-0000-0000-0000-000000000000",
+            status="idle",
+            statusAt="2026-12-02T11:00:00Z",
+            appId="sig",
+        ),
+    ]
+    await connection.refresh()
+    connection._apps = parse_apps(apps_payload())
+    server = AgentMonitorServer(connection=None, fwdbuilder=connection)  # type: ignore[arg-type]
+    base: dict[str, Any] = {
+        "window_id": "w1",
+        "name": "",
+        "branch": "main",
+        "agent_pid": 1,
+        "pid": 1,
+        "focused": False,
+        "agent_type": "",
+        "agent_state": "",
+        "repo_remote": "",
+    }
+    server._scan_cache = (
+        1.0,
+        [
+            {
+                **base,
+                "id": "R1",
+                "repo": "fwdsignal",
+                "path": "~/x",
+                "root_repo": "~/x",
+                "repo_remote": "git@github.com:madebyfwd/fwdsignal.git",
+            },
+            {
+                **base,
+                "id": "R2",
+                "repo": "api",
+                "path": "~/Dev/notes/api",
+                "root_repo": "~/Dev/notes/api",
+            },
+            {
+                **base,
+                "id": "R3",
+                "repo": "other",
+                "path": "~/Dev/other",
+                "root_repo": "~/Dev/other",
+            },
+            {**base, "id": "R4", "repo": "lost", "path": "/opt/lost", "root_repo": "/opt/lost"},
+            {**base, "id": "R5", "path": "/tmp", "root_repo": "", "repo": ""},
+            {
+                **base,
+                "id": PANE,
+                "agent_type": "claude",
+                "agent_state": "idle",
+                "repo": "z",
+                "path": "/opt/z",
+                "root_repo": "/opt/z",
+            },
+            {
+                **base,
+                "id": "22222222-0000-0000-0000-000000000000",
+                "agent_type": "claude",
+                "agent_state": "running",
+                "repo": "fwdsignal",
+                "path": "~/x",
+                "root_repo": "~/x",
+            },
+            {
+                **base,
+                "id": "33333333-0000-0000-0000-000000000000",
+                "agent_type": "claude",
+                "agent_state": "idle",
+                "repo": "fwdsignal",
+                "path": "~/x",
+                "root_repo": "~/x",
+            },
+        ],
+    )
+
+    def rows() -> dict[str, Any]:
+        data = json.loads(server._sessions_response(None, fresh=True).text or "[]")
+        return {r["id"]: r for r in data}
+
+    by_id = rows()
+    assert by_id["R1"]["section"]["key"] == "app:sig"  # by remote
+    assert by_id["R2"]["section"]["key"] == "app:notes"  # longest folder wins over ~/Dev
+    assert by_id["R2"]["section"]["multiRepo"] is True
+    assert by_id["R3"]["section"]["key"] == "app:dev"
+    assert by_id["R4"]["section"]["key"] == "/opt/lost"  # no app: its repo
+    assert by_id[PANE]["section"]["key"] == "/opt/z"  # its app isn't in the list
+    order = sorted({(r["section"]["position"], r["section"]["key"]) for r in by_id.values()})
+    assert [key for _, key in order][:3] == ["app:notes", "app:sig", "app:dev"]
+    assert [key for _, key in order][-1] == "", "panes outside a repo come last"
+
+    # Sort once: in fwdsignal, "needs OK" first, then the latest change.
+    server._sort_like_fwdbuilder()
+    by_id = rows()
+    sig = sorted(
+        (r["sidebar_position"], r["id"]) for r in by_id.values() if r["root_repo"] == "~/x"
+    )
+    assert [i for _, i in sig] == [
+        "22222222-0000-0000-0000-000000000000",
+        "33333333-0000-0000-0000-000000000000",
+        "R1",
+    ]
+    await connection.close()
+
+
+async def test_sections_route_only_from_the_panel(sessions_fake: Any, tmp_path: Path) -> None:
+    from aiohttp.test_utils import make_mocked_request
+
+    from agentsidebar.server import AgentMonitorServer
+
+    connection, _, _ = connected(sessions_fake, tmp_path)
+    server = AgentMonitorServer(connection=None, fwdbuilder=connection)  # type: ignore[arg-type]
+    request = make_mocked_request("POST", "/api/sections", headers={"Origin": "https://x.example"})
+    with pytest.raises(web.HTTPForbidden):
+        await server._handle_sections(request)
     await connection.close()

@@ -30,7 +30,7 @@ from aiohttp import web
 
 from agentsidebar import restart
 from agentsidebar.detector import detect_agents
-from agentsidebar.fwdbuilder import FwdbuilderConnection
+from agentsidebar.fwdbuilder import FwdbuilderConnection, normalize_remote
 from agentsidebar.git_info import get_git_info
 from agentsidebar.models import AgentInfo, AgentState, AgentType, GitInfo, SessionGroup, SessionRow
 from agentsidebar.recovery import register_panel
@@ -152,6 +152,8 @@ class AgentMonitorServer:
         self._health_task: asyncio.Task[None] | None = None
         self._fwdbuilder_task: asyncio.Task[None] | None = None
         self._restarting: set[str] = set()
+        # Section keys in the person's order; empty means fwdbuilder's order.
+        self._section_order: list[str] = []
         self._panel_health: weakref.WeakKeyDictionary[web.StreamResponse, dict[str, Any]] = (
             weakref.WeakKeyDictionary()
         )
@@ -182,6 +184,7 @@ class AgentMonitorServer:
         app.router.add_get("/api/fwdbuilder", self._handle_fwdbuilder_state)
         app.router.add_post("/api/fwdbuilder", self._handle_fwdbuilder_action)
         app.router.add_post("/api/restart", self._handle_restart)
+        app.router.add_post("/api/sections", self._handle_sections)
 
         runner = web.AppRunner(app)
         self._runner = runner
@@ -771,10 +774,132 @@ class AgentMonitorServer:
                 waiting.add(row["id"])
             row["fwd"] = {
                 key: session[key]
-                for key in ("status", "name", "workingOn", "item", "remote", "remoteUrl",
-                            "pluginOutdated", "claudeSessionId")
+                for key in ("status", "statusAt", "appId", "name", "workingOn", "item",
+                            "remote", "remoteUrl", "pluginOutdated", "claudeSessionId")
             }
         return waiting
+
+    def _app_for_row(self, row: SessionRow, apps: dict[str, dict[str, Any]]) -> str | None:
+        """The fwdbuilder app a pane belongs to (docs/fwdbuilder-api.md, matching)."""
+        app_id = (row.get("fwd") or {}).get("appId")
+        if app_id in apps:
+            return str(app_id)
+        remote = row.get("repo_remote") or ""
+        if remote:
+            wanted = normalize_remote(remote)
+            for candidate, app in apps.items():
+                if any(link["remote"] == wanted for link in app["repos"]):
+                    return candidate
+        folder = row.get("root_repo") or row.get("path") or ""
+        if folder.startswith("~"):
+            folder = _HOME_DIR + folder[1:]
+        if not folder.startswith("/"):
+            return None
+        best, best_length = None, -1
+        for candidate, app in apps.items():
+            for link in app["repos"]:
+                path = link["path"]
+                inside = path and (folder == path or folder.startswith(path.rstrip("/") + "/"))
+                if inside and len(path) > best_length:
+                    best, best_length = candidate, len(path)
+        return best
+
+    def _default_section_order(self, sections: dict[str, dict[str, Any]]) -> list[str]:
+        """Apps in fwdbuilder's home order, then repos by name, then panes outside a repo."""
+        apps = self.fwdbuilder.apps()
+
+        def rank(key: str) -> tuple[int, int, str]:
+            if key.startswith("app:"):
+                return (0, apps.get(key[4:], {}).get("order", 10_000), sections[key]["name"])
+            return (1 if key else 2, 0, key)
+
+        return sorted(sections, key=rank)
+
+    def _apply_sections(self, rows: list[SessionRow]) -> None:
+        """Put each pane in its section: its fwdbuilder app when connected, else its repo."""
+        apps = self.fwdbuilder.apps()
+        sections: dict[str, dict[str, Any]] = {}
+        for row in rows:
+            app_id = self._app_for_row(row, apps) if apps else None
+            if app_id is not None:
+                app = apps[app_id]
+                key = f"app:{app_id}"
+                section = {"key": key, "name": app["name"] or "App", "url": app["url"],
+                           "multiRepo": len(app["repos"]) > 1}
+            else:
+                key = row.get("root_repo", "")
+                name = row.get("repo") or key.split("/")[-1] or key if key else "(no repo)"
+                section = {"key": key, "name": name, "url": None, "multiRepo": False}
+            row["section"] = sections.setdefault(key, section)
+        order = self._section_order_for(sections)
+        for position, key in enumerate(order):
+            sections[key]["position"] = position
+
+    def _section_order_for(self, sections: dict[str, dict[str, Any]]) -> list[str]:
+        default = self._default_section_order(sections)
+        saved = [key for key in self._section_order if key in sections]
+        return list(dict.fromkeys([*saved, *default]))
+
+    def _current_sections(self) -> dict[str, dict[str, Any]]:
+        copies = [row.copy() for row in self._scan_cache[1]]
+        self._apply_fwdbuilder(copies)
+        self._apply_sections(copies)
+        return {row["section"]["key"]: row["section"] for row in copies}
+
+    def _sort_like_fwdbuilder(self) -> None:
+        """Once: apps back in fwdbuilder's order; in each, "needs OK" first, then latest change."""
+        self._section_order = []
+        rows = [row.copy() for row in self._scan_cache[1]]
+        self._apply_fwdbuilder(rows)
+
+        def tier(row: SessionRow) -> int:
+            status = (row.get("fwd") or {}).get("status")
+            return 0 if status == "waiting" else 1 if status else 2
+
+        by_key: dict[str, list[SessionRow]] = {}
+        for row in rows:
+            group = self._group_for_row(row)
+            by_key.setdefault(self._sidebar_key(row, None), []).append(row)
+            if group is not None:
+                by_key.setdefault(self._sidebar_key(row, group), []).append(row)
+        for scope, items in self._sidebar_order().items():
+            # A group sorts by its most pressing, most recent member.
+            latest = {
+                key: max(((r.get("fwd") or {}).get("statusAt") or "") for r in by_key.get(key, []))
+                if by_key.get(key) else ""
+                for key in items
+            }
+            tiers = {key: min((tier(r) for r in by_key.get(key, [])), default=2) for key in items}
+            ordered = sorted(items, key=lambda key: latest[key], reverse=True)
+            ordered.sort(key=lambda key: tiers[key])
+            self._item_order[scope] = ordered
+
+    async def _handle_sections(self, request: web.Request) -> web.Response:
+        """Move a section, or sort like fwdbuilder (Martin, 2026-12-02)."""
+        if request.headers.get("Origin") != self.url.rstrip("/"):
+            raise web.HTTPForbidden(text="Requests must come from Agent Sidebar")
+        if request.content_type != "application/json":
+            raise web.HTTPUnsupportedMediaType()
+        try:
+            data = await request.json()
+        except ValueError as error:
+            raise web.HTTPBadRequest(text="Invalid JSON") from error
+        action = data.get("action") if isinstance(data, dict) else None
+        if action == "sort":
+            self._sort_like_fwdbuilder()
+        elif action == "move":
+            section, target, before = data.get("section"), data.get("target"), data.get("before")
+            order = self._section_order_for(self._current_sections())
+            if section not in order or target not in order or not isinstance(before, bool):
+                raise web.HTTPConflict(text="That section is no longer there")
+            if section != target:
+                order.remove(section)
+                order.insert(order.index(target) + (0 if before else 1), section)
+            self._section_order = order
+        else:
+            raise web.HTTPBadRequest(text="Unknown section action")
+        self._spawn_detached(self._broadcast_sse("sessions-changed"))
+        return web.Response(status=204)
 
     async def _handle_restart(self, request: web.Request) -> web.Response:
         """Restart Claude Code sessions the person clicked (D-034 and its amendment)."""
@@ -1012,6 +1137,7 @@ class AgentMonitorServer:
             # Shown as "needs OK"; the tracker saw it as running, so it never marks done.
             if row["id"] in waiting and row.get("agent_state") == "running":
                 row["agent_state"] = "waiting"
+        self._apply_sections(sessions)
         window_id = request.query.get("window", "") if request is not None else ""
         focused_id = self._focused_by_window.get(window_id)
         sidebar_items = self._sidebar_order()
@@ -1196,6 +1322,7 @@ class AgentMonitorServer:
             "repo": git.repo if git else "",
             "branch": git.branch if git else "",
             "root_repo": git.root_repo.replace(_HOME_DIR, "~") if git else "",
+            "repo_remote": git.remote if git else "",
             "agent_type": agent.agent_type.value if agent else "",
             "agent_pid": agent.pid if agent else 0,
             "agent_state": agent_state,

@@ -357,6 +357,9 @@ AGENT_MONITOR_HTML = """<!DOCTYPE html>
     padding: 0 3px; font-size: 10px; flex: none;
   }
   [data-open-url] { cursor: pointer; }
+  .app-link { margin-left: 5px; color: #808080; font-weight: normal; }
+  .app-link:hover { color: #9cdcfe; text-decoration: none; }
+  .card-repo { color: #9d9d9d; margin-right: 6px; }
   .fwd-update {
     color: #d7ba7d; border: 1px solid #6b5a2e; border-radius: 3px;
     padding: 0 3px; font-size: 10px; flex: none; cursor: pointer;
@@ -411,6 +414,9 @@ AGENT_MONITOR_HTML = """<!DOCTYPE html>
           <path class="repo-toggle-chevron" d="m6.5 8 2 2-2 2"/>
         </svg>
       </button>
+      <button class="refresh-btn" id="sort-fwdbuilder" hidden
+              title="Sort like fwdbuilder: apps in its order, needs OK and latest first"
+              aria-label="Sort like fwdbuilder" onclick="sortLikeFwdbuilder()">&#8645;</button>
       <button class="refresh-btn" onclick="loadSessions()">&#8635;</button>
     </span>
   </div>
@@ -772,6 +778,12 @@ AGENT_MONITOR_HTML = """<!DOCTYPE html>
     let labelEditorOpen = false;
 
     sessionsPanel.addEventListener('contextmenu', (e) => {
+      const header = e.target.closest('.repo-header');
+      if (header) {
+        e.preventDefault();
+        openSectionMenu(header.parentElement.dataset.key, e.clientX, e.clientY);
+        return;
+      }
       const target = e.target.closest('.custom-group-header, .agent');
       if (!target) return;
       e.preventDefault();
@@ -1022,7 +1034,7 @@ AGENT_MONITOR_HTML = """<!DOCTYPE html>
       [/^Cancel/, '↩'], [/^Close/, '✕'], [/^Add .*group/, '⊕'], [/^New group/, '+'],
       [/^(Label|Rename)/, '✎'], [/^Focus/, '◎'], [/^Remove from group/, '⊖'],
       [/^Ungroup/, '⊘'], [/^Mark as read/, '✓'], [/^Move up/, '↑'], [/^Move down/, '↓'],
-      [/^Change color/, '◐'], [/^Clear selection/, '↺'], [/^Restart/, '↻'],
+      [/^Change color/, '◐'], [/^Clear selection/, '↺'], [/^Restart/, '↻'], [/^Sort/, '⇅'],
     ];
 
     function openMenu(items, x, y, message = '') {
@@ -1307,7 +1319,8 @@ AGENT_MONITOR_HTML = """<!DOCTYPE html>
       const q = document.getElementById('search').value.toLowerCase();
       return q
         ? allSessions.filter(s =>
-            [s.name, s.repo, s.branch, s.path, s.agent_type, s.root_repo, s.group?.name].some(
+            [s.name, s.repo, s.branch, s.path, s.agent_type, s.root_repo, s.group?.name,
+              s.section?.name, s.fwd?.name, s.fwd?.workingOn].some(
               v => v && v.toLowerCase().includes(q)
             ))
         : allSessions;
@@ -1316,7 +1329,7 @@ AGENT_MONITOR_HTML = """<!DOCTYPE html>
     function searchSessions() {
       if (document.getElementById('search').value) {
         for (const session of filteredSessions()) {
-          collapsedRepos.delete(session.root_repo || '');
+          collapsedRepos.delete(sectionKey(session));
           if (session.group) collapsedGroups.delete(session.group.id);
         }
       }
@@ -1341,29 +1354,34 @@ AGENT_MONITOR_HTML = """<!DOCTYPE html>
         [...selectedSessions].sort()]);
     }
 
+    // A pane's section: its fwdbuilder app when connected, else its repo.
+    function sectionKey(s) {
+      return s.section ? s.section.key : (s.root_repo || '');
+    }
+
     function buildHtml(sessions) {
-      // Group by root_repo
       const groups = new Map();
-      const noRepo = [];
       for (const s of sessions) {
-        const key = s.root_repo || '';
-        if (!key) { noRepo.push(s); continue; }
+        const key = sectionKey(s);
         if (!groups.has(key)) groups.set(key, []);
         groups.get(key).push(s);
       }
 
-      // Alphabetical group order: stable across status changes, so a cleared
-      // or finished agent never shifts a card out from under the cursor.
-      const sortedKeys = [...groups.keys()].sort((a, b) => a.localeCompare(b));
+      // The monitor's order (apps in fwdbuilder's order, then repos by name)
+      // only changes on request, so cards never shift out from under the cursor.
+      // Without one, repos by name and panes outside a repo last.
+      const position = key => groups.get(key)[0].section?.position;
+      const sortedKeys = [...groups.keys()].sort((a, b) =>
+        (position(a) ?? Infinity) - (position(b) ?? Infinity) ||
+        (a === '') - (b === '') || a.localeCompare(b));
 
       let html = '';
       for (const key of sortedKeys) {
         const items = groups.get(key);
-        const repoName = items[0].repo || key.split('/').pop() || key;
-        html += renderGroup(repoName, key, items);
-      }
-      if (noRepo.length > 0) {
-        html += renderGroup('(no repo)', '', noRepo);
+        const section = items[0].section;
+        const name = section?.name || (key ? items[0].repo || key.split('/').pop() || key
+          : '(no repo)');
+        html += renderGroup(name, key, items, section);
       }
       return html;
     }
@@ -1388,7 +1406,7 @@ AGENT_MONITOR_HTML = """<!DOCTYPE html>
       if (force || (!pointerDown && !labelEditorOpen && !ctxMenu && !dragging)) {
         const reveal = sessions.find(s => s.id === pendingFocusReveal);
         if (reveal) {
-          collapsedRepos.delete(reveal.root_repo || '');
+          collapsedRepos.delete(sectionKey(reveal));
           if (reveal.group) collapsedGroups.delete(reveal.group.id);
         }
         const key = renderKey(sessions);
@@ -1403,7 +1421,8 @@ AGENT_MONITOR_HTML = """<!DOCTYPE html>
             lastRenderedHtml = html;
           }
           lastRenderedInput = key;
-          const expand = sessions.length > 0 && sessions.every(s => collapsedRepos.has(s.root_repo || ''));
+          const expand = sessions.length > 0 &&
+            sessions.every(s => collapsedRepos.has(sectionKey(s)));
           repoToggle.dataset.expand = String(expand);
           repoToggle.title = expand ? 'Expand all repositories' : 'Collapse all repositories';
           repoToggle.setAttribute('aria-label', repoToggle.title);
@@ -1432,17 +1451,23 @@ AGENT_MONITOR_HTML = """<!DOCTYPE html>
         `${withAgent} agents / ${sessions.length} sessions` : '';
     }
 
-    function renderGroup(repoName, repoPath, items) {
+    function renderGroup(repoName, repoPath, items, section = null) {
       const isCollapsed = collapsedRepos.has(repoPath);
       const sessionsHtml = isCollapsed ? '' : sidebarItems(items).map(([, rows]) =>
         rows[0].group ? renderCustomGroup(rows) : renderCard(rows[0])).join('');
       const escapedPath = esc(repoPath).replace(/"/g, '&quot;');
-      const titleAttr = repoPath ? ` title="${escapedPath}"` : '';
+      const isApp = repoPath.startsWith('app:');
+      const titleAttr = repoPath && !isApp ? ` title="${escapedPath}"` : '';
       const chevron = isCollapsed ? '&#9656;' : '&#9662;';
+      // An app heading links to its page on fwdbuilder.com.
+      const appLink = isApp && section?.url
+        ? `<span class="app-link" data-open-url="${escAttr(section.url)}"
+             title="Open ${escAttr(repoName)} on fwdbuilder">&#8599;</span>`
+        : '';
 
       return `<div class="repo-group" data-key="${escapedPath}">
         <div class="repo-header"${titleAttr}>
-          <span>${esc(repoName)}</span>
+          <span>${esc(repoName)}${appLink}</span>
           <span class="chevron">${chevron}</span>
         </div>
         ${sessionsHtml}
@@ -1517,8 +1542,12 @@ AGENT_MONITOR_HTML = """<!DOCTYPE html>
              </div>`
           : '',
       ].join('');
-      const branchLine = s.branch || labelChip
+      // In an app with several repos, say which one.
+      const repoTag = s.section?.multiRepo && s.repo
+        ? `<span class="card-repo">${esc(s.repo)}</span>` : '';
+      const branchLine = s.branch || labelChip || repoTag
         ? `<div class="branch-row">
+             ${repoTag}
              <span class="branch">${s.branch ? esc(s.branch) : ''}</span>
              ${labelChip}
            </div>`
@@ -1634,6 +1663,7 @@ AGENT_MONITOR_HTML = """<!DOCTYPE html>
     let fwdState = null;
     function renderFwdbuilder(state) {
       fwdState = state;
+      showSortButton(state);
       const line = document.getElementById('fwdbuilder');
       line.replaceChildren();
       if (!state) return;
@@ -1726,6 +1756,39 @@ AGENT_MONITOR_HTML = """<!DOCTYPE html>
       line.appendChild(list);
     }
 
+    // Sections: move one, or sort everything like fwdbuilder (Martin, 2026-12-02).
+    function openSectionMenu(key, x, y) {
+      const keys = [...document.querySelectorAll('.repo-group')].map(g => g.dataset.key);
+      const index = keys.indexOf(key);
+      const items = [];
+      if (index > 0) items.push(['Move up', () => sectionRequest(
+        {action: 'move', section: key, target: keys[index - 1], before: true})]);
+      if (index >= 0 && index < keys.length - 1) items.push(['Move down', () => sectionRequest(
+        {action: 'move', section: key, target: keys[index + 1], before: false})]);
+      if (fwdState && fwdState.state === 'connected')
+        items.push(['Sort like fwdbuilder', () => sortLikeFwdbuilder()]);
+      if (items.length) openMenu(items, x, y);
+    }
+
+    function sortLikeFwdbuilder() {
+      sectionRequest({action: 'sort'});
+    }
+
+    async function sectionRequest(change) {
+      const status = document.getElementById('group-status');
+      try {
+        await panelRequest('/api/sections', false, {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify(change),
+        });
+        status.textContent = '';
+      } catch (error) {
+        status.textContent = 'Could not change the order. Try again.';
+      }
+      await loadSessions();
+    }
+
     // Restart (docs/connect-design.md): the only time the sidebar types into a terminal.
     function outdatedSessions() {
       return allSessions.filter(s =>
@@ -1793,6 +1856,11 @@ AGENT_MONITOR_HTML = """<!DOCTYPE html>
     setInterval(() => {
       if (fwdState && fwdState.state === 'connected' && !document.hidden) loadFwdbuilder();
     }, 10000);
+
+    function showSortButton(state) {
+      const button = document.getElementById('sort-fwdbuilder');
+      if (button) button.hidden = !(state && state.state === 'connected');
+    }
 
     async function loadFwdbuilder() {
       try {

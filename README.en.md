@@ -266,8 +266,6 @@ focused group header. `Escape` closes a menu or returns to search.
 
 ## Optional: connect to fwdbuilder
 
-> Coming soon: this is being built now.
-
 agentsidebar works fully on its own. If you use [fwdbuilder](https://fwdbuilder.com),
 you can connect the sidebar to it to:
 
@@ -276,6 +274,11 @@ you can connect the sidebar to it to:
   turn, what it's working on, its roadmap item, and Remote Control on or off
   (this needs the fwdbuilder plugin in Claude Code);
 - open an app's page on fwdbuilder.com from its heading.
+- sort like fwdbuilder (⇅): apps in fwdbuilder's order, and in each app the
+  sessions waiting for your OK first, then the latest. Nothing moves on its own
+  after that; right-click an app heading to move it.
+- see your sessions elsewhere (other terminals, the cloud, another Mac) in one
+  line at the bottom.
 
 To connect, click **Connect to fwdbuilder** at the bottom of the panel. A
 fwdbuilder page opens in your browser so you can approve this Mac. The sidebar
