@@ -1,9 +1,12 @@
 # Added for agentsidebar (madebyfwd), 2026-12-02: Restart (D-034 and its amendment).
-"""Checks for Restart: the only time Agent Sidebar types into a terminal.
+# Changed 2026-12-03: turning on Remote Control from the card.
+"""Checks for the two times Agent Sidebar types into a terminal.
 
 Restart types exactly two lines, only on the person's click: `/exit` into
-Claude Code, then `claude --resume <id>` once the shell prompt is back. Every
-check here must pass at the moment of the click (docs/connect-design.md).
+Claude Code, then `claude --resume <id>` once the shell prompt is back.
+Turning on Remote Control types one line, `/remote-control`, also only on a
+click. Every check here must pass at the moment of the click
+(docs/connect-design.md).
 """
 
 from __future__ import annotations
@@ -167,3 +170,53 @@ REFUSALS = {
     "text": "The message box isn't empty. Clear it and try again.",
     "none": "Claude isn't at its prompt (a question or menu may be open).",
 }
+
+
+REMOTE_CONTROL_LINE = "/remote-control"
+REMOTE_CONTROL_TIMEOUT_SECONDS = 15.0
+REMOTE_CONTROL_URL = re.compile(r"https://claude\.ai/code/session_[A-Za-z0-9]{8,64}")
+RemoteControlOutcome = Literal["on", "already_on", "message", "question", "waiting"]
+
+
+def remote_control_outcome(screen_text: str) -> tuple[RemoteControlOutcome, str]:
+    """What Claude Code shows after `/remote-control` was typed.
+
+    Only the lines after the latest echoed command count, so an older result
+    higher up the screen is never mistaken for this one. "on" comes with the
+    session's claude.ai link when the screen shows it. "already_on": the
+    menu Claude shows when Remote Control was on (Esc closes it, changing
+    nothing). "message": the box is back with a reply, such as "requires a
+    claude.ai subscription", returned as the second value. "question": some
+    other menu or question is open; the person answers it in the tab.
+    """
+    lines = screen_text.rstrip("\n").splitlines()
+    start = next(
+        (
+            index
+            for index in range(len(lines) - 1, -1, -1)
+            if lines[index].strip() == f"{PROMPT_MARK} {REMOTE_CONTROL_LINE}"
+        ),
+        None,
+    )
+    if start is None:
+        return "waiting", ""
+    after = [line.strip() for line in lines[start + 1 :] if line.strip()]
+    text = " ".join(after)
+    if "Disconnect this session" in text and "Continue" in text:
+        return "already_on", ""
+    if "remote-control is active" in text.lower() or "remote control is active" in text.lower():
+        # Its claude.ai link, joined back together if the pane wrapped it.
+        link = REMOTE_CONTROL_URL.search("".join(after))
+        return "on", link.group(0) if link else ""
+    state = claude_composer(screen_text)
+    if state == "ready":
+        # The reply sits between the command and the message box's top border.
+        reply = []
+        for line in after:
+            if line.startswith("─"):
+                break
+            reply.append(line.lstrip("⎿ ").strip())
+        return "message", " ".join(line for line in reply[:2] if line)[:200]
+    if state == "none" and after:
+        return "question", ""
+    return "waiting", ""

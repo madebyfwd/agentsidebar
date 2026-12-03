@@ -920,3 +920,108 @@ async def test_tabs_take_their_session_name(sessions_fake: Any, tmp_path: Path) 
     await server._sync_tab_names()
     assert tab.names == ["Fix login", "Fix login", "Chat"]
     await connection.close()
+
+
+# Added 2026-12-03: turning on Remote Control from a card.
+async def test_remote_control_types_one_command_on_your_turn(
+    sessions_fake: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from agentsidebar import restart
+    from agentsidebar.server import AgentMonitorServer
+
+    monkeypatch.setattr(restart, "REMOTE_CONTROL_TIMEOUT_SECONDS", 3.0)
+    border = "─" * 40
+    ready = "\n".join(["Earlier", border, f"{restart.PROMPT_MARK} ", border])
+    turned_on = "\n".join(
+        [
+            f"{restart.PROMPT_MARK} /remote-control",
+            "  /remote-control is active · Continue here, on your phone, or at",
+            "  https://claude.ai/code/session_01CjwTy8KVCkQofi",
+            border,
+            f"{restart.PROMPT_MARK} ",
+            border,
+        ]
+    )
+    already_on = "\n".join(
+        [
+            f"{restart.PROMPT_MARK} /remote-control",
+            "  Remote Control",
+            "    Disconnect this session",
+            f"  {restart.PROMPT_MARK} Continue",
+        ]
+    )
+
+    sessions_fake.sessions = [session(status="running", remote="off", remoteUrl=None)]
+    connection, _, _ = connected(sessions_fake, tmp_path)
+    await connection.refresh()
+    server = AgentMonitorServer(connection=None, fwdbuilder=connection)  # type: ignore[arg-type]
+
+    class Pane:
+        def __init__(self) -> None:
+            self.typed: list[str] = []
+            self.after = turned_on
+
+        async def async_send_text(self, text: str) -> None:
+            self.typed.append(text)
+
+    pane = Pane()
+    server._sessions_by_id = {PANE: pane}  # type: ignore[dict-item]
+    server._scan_cache = (1.0, [{"id": PANE, "agent_type": "claude"}])  # type: ignore[list-item]
+
+    async def screen_text(_session: Any) -> str:
+        return pane.after if pane.typed else ready
+
+    monkeypatch.setattr(server, "_screen_text", screen_text)
+
+    async def reload(**overrides: Any) -> None:
+        sessions_fake.sessions = [session(**overrides)]
+        connection._retry_at = 0
+        await connection.refresh()
+
+    assert "your turn" in (await server._remote_control_one(PANE))["message"]
+    await reload(status="idle", remote="on")
+    assert (
+        "doesn't show Remote Control as off" in (await server._remote_control_one(PANE))["message"]
+    )
+    await reload(status="idle", remote=None)
+    assert (await server._remote_control_one(PANE))["ok"] is False
+    assert pane.typed == [], "nothing is typed when a check fails"
+
+    await reload(status="idle", remote="off", remoteUrl=None)
+    result = await server._remote_control_one(PANE)
+    assert result == {"session": PANE, "ok": True, "message": "Remote Control is on."}
+    assert pane.typed == ["/remote-control", "\r"]
+
+    # fwdbuilder still says off until the session's next turn: the sidebar shows it on.
+    row: dict[str, Any] = {"id": PANE, "agent_type": "claude"}
+    server._apply_fwdbuilder([row])  # type: ignore[list-item]
+    assert row["fwd"]["remote"] == "on"
+    assert row["fwd"]["remoteUrl"] == "https://claude.ai/code/session_01CjwTy8KVCkQofi"
+    # Once fwdbuilder reports something newer, its value counts again.
+    await reload(status="idle", remote="off", remoteUrl=None, statusAt="2026-12-03T10:00:00Z")
+    server._apply_fwdbuilder([row])  # type: ignore[list-item]
+    assert row["fwd"]["remote"] == "off" and PANE not in server._remote_on
+    await reload(status="idle", remote="off", remoteUrl=None)
+
+    # fwdbuilder was behind and it was on: Claude's menu opens; Esc closes it unchanged.
+    pane.typed.clear()
+    pane.after = already_on
+    result = await server._remote_control_one(PANE)
+    assert result["ok"] is True and "already on" in result["message"]
+    assert pane.typed == ["/remote-control", "\r", "\x1b"]
+    await connection.close()
+
+
+async def test_remote_control_route_only_from_the_panel(sessions_fake: Any, tmp_path: Path) -> None:
+    from aiohttp.test_utils import make_mocked_request
+
+    from agentsidebar.server import AgentMonitorServer
+
+    connection, _, _ = connected(sessions_fake, tmp_path)
+    server = AgentMonitorServer(connection=None, fwdbuilder=connection)  # type: ignore[arg-type]
+    request = make_mocked_request(
+        "POST", "/api/remote-control", headers={"Origin": "https://evil.example"}
+    )
+    with pytest.raises(web.HTTPForbidden):
+        await server._handle_remote_control(request)
+    await connection.close()

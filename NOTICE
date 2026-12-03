@@ -32,6 +32,8 @@ Changes in agentsidebar (madebyfwd):
 - 2026-12-02: Waiting cards say "your turn" (fwdbuilder's word) instead of
   "done" and "idle"; a filled dot marks the ones not looked at yet. The
   installer downloads the latest release.
+- 2026-12-03: A struck-through RC on a card turns on Remote Control: on the
+  person's click, on their turn only, it types `/remote-control`.
 
 Each file changed in agentsidebar carries a note at its top saying so, with
 the date of the change, as section 2(a) of the GPL asks.

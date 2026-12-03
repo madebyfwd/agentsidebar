@@ -1,5 +1,6 @@
 # Changed for agentsidebar (madebyfwd), 2026-12-02: renamed from iterm-agents to agentsidebar;
 # added Connect to fwdbuilder, its session details, and Restart; fixed lint.
+# 2026-12-03: turn on Remote Control from a card.
 """Web server and iTerm2 integration for the agent monitor."""
 
 from __future__ import annotations
@@ -159,6 +160,9 @@ class AgentMonitorServer:
         self._tab_originals_path = restoration.settings_path().with_name("tab-names.json")
         self._tab_originals: dict[str, str] | None = None
         self._restarting: set[str] = set()
+        # Remote Control this sidebar just turned on, until fwdbuilder reports something
+        # newer for that session: pane id -> (fwdbuilder's statusAt then, claude.ai link).
+        self._remote_on: dict[str, tuple[str, str]] = {}
         # Section keys in the person's order; empty means fwdbuilder's order.
         self._section_order: list[str] = []
         # The "tabs won't come back" check: read-only, cached briefly.
@@ -194,6 +198,7 @@ class AgentMonitorServer:
         app.router.add_get("/api/fwdbuilder", self._handle_fwdbuilder_state)
         app.router.add_post("/api/fwdbuilder", self._handle_fwdbuilder_action)
         app.router.add_post("/api/restart", self._handle_restart)
+        app.router.add_post("/api/remote-control", self._handle_remote_control)
         app.router.add_post("/api/sections", self._handle_sections)
         app.router.add_get("/api/restoration", self._handle_restoration_state)
         app.router.add_post("/api/restoration", self._handle_restoration_action)
@@ -803,6 +808,13 @@ class AgentMonitorServer:
                     "claudeSessionId",
                 )
             }
+            # fwdbuilder only rechecks Remote Control on the session's next turn.
+            turned_on = self._remote_on.get(row["id"])
+            if turned_on and (session["remote"] == "on" or session["statusAt"] != turned_on[0]):
+                del self._remote_on[row["id"]]
+            elif turned_on:
+                row["fwd"]["remote"] = "on"
+                row["fwd"]["remoteUrl"] = turned_on[1] or None
         return waiting
 
     def _app_for_row(self, row: SessionRow, apps: dict[str, dict[str, Any]]) -> str | None:
@@ -1063,6 +1075,95 @@ class AgentMonitorServer:
         finally:
             self._restarting.discard(pane_id)
         return {"session": pane_id, "ok": True, "message": "Restarted."}
+
+    async def _handle_remote_control(self, request: web.Request) -> web.Response:
+        """Turn on Remote Control in one Claude Code session the person clicked."""
+        # Same rule as Restart: only the panel itself, on a click there, can make us type.
+        if request.headers.get("Origin") != self.url.rstrip("/"):
+            raise web.HTTPForbidden(text="Requests must come from Agent Sidebar")
+        if request.content_type != "application/json":
+            raise web.HTTPUnsupportedMediaType()
+        try:
+            data = await request.json()
+        except ValueError as error:
+            raise web.HTTPBadRequest(text="Invalid JSON") from error
+        pane_id = data.get("session") if isinstance(data, dict) else None
+        if not isinstance(pane_id, str) or not pane_id:
+            raise web.HTTPBadRequest(text="Expected a session id")
+        result = await self._remote_control_one(pane_id)
+        self._spawn_detached(self._broadcast_sse("sessions-changed"))
+        return web.json_response(result)
+
+    async def _remote_control_one(self, pane_id: str) -> dict[str, Any]:
+        """Check at the moment of the click, type `/remote-control`, then read the answer."""
+
+        def result(ok: bool, message: str) -> dict[str, Any]:
+            return {"session": pane_id, "ok": ok, "message": message}
+
+        if pane_id in self._restarting:
+            return result(False, "Busy with this tab already.")
+        row = next((r for r in self._scan_cache[1] if r["id"] == pane_id), None)
+        session = self._sessions_by_id.get(pane_id)
+        if row is None or session is None or row.get("agent_type") != AgentType.CLAUDE.value:
+            return result(False, "This tab no longer runs Claude Code.")
+        match = next((s for s in self.fwdbuilder.sessions() if s["pane"] == pane_id.upper()), None)
+        if match is None:
+            return result(False, "fwdbuilder doesn't know this session right now.")
+        if match["remote"] != "off":
+            return result(False, "fwdbuilder doesn't show Remote Control as off.")
+        if match["status"] != "idle":
+            return result(False, "This only works on your turn.")
+        state = restart.claude_composer(await self._screen_text(session) or "")
+        if state != "ready":
+            return result(False, restart.REFUSALS[state].replace("Restart", "This"))
+
+        self._restarting.add(pane_id)
+        try:
+            await session.async_send_text(restart.REMOTE_CONTROL_LINE)
+            # Separate Enter, so Claude reads a key press, not pasted text.
+            await asyncio.sleep(0.3)
+            await session.async_send_text("\r")
+            deadline = time.monotonic() + restart.REMOTE_CONTROL_TIMEOUT_SECONDS
+            outcome: restart.RemoteControlOutcome = "waiting"
+            message = ""
+            asking = 0
+            linkless = 0
+            while time.monotonic() < deadline:
+                await asyncio.sleep(0.5)
+                outcome, message = restart.remote_control_outcome(
+                    await self._screen_text(session) or ""
+                )
+                # A question only counts once it stays up, not while Claude redraws.
+                asking = asking + 1 if outcome == "question" else 0
+                # "is active" can show a moment before its link line.
+                linkless = linkless + 1 if outcome == "on" and not message else 0
+                if (
+                    (outcome == "on" and (message or linkless >= 4))
+                    or outcome == "already_on"
+                    or asking >= 4
+                    or (outcome == "message" and message)
+                ):
+                    break
+        except Exception as error:
+            print(f"agentsidebar: remote control failed ({type(error).__name__})")
+            return result(False, "iTerm2 didn't accept the typing; check the tab.")
+        finally:
+            self._restarting.discard(pane_id)
+        if outcome == "on":
+            self._remote_on[pane_id] = (match["statusAt"] or "", message)
+            return result(True, "Remote Control is on.")
+        if outcome == "already_on":
+            # Claude's menu for a session already on: Esc closes it and changes nothing.
+            with contextlib.suppress(Exception):
+                await session.async_send_text("\x1b")
+            return result(True, "Remote Control was already on. Nothing changed.")
+        if outcome == "question":
+            return result(
+                False, "Claude is asking something about Remote Control. Answer in the tab."
+            )
+        if message:
+            return result(False, f"Remote Control didn't turn on: {message}")
+        return result(False, "Remote Control didn't turn on in time; check the tab.")
 
     async def _wait_for_shell(
         self, session: Any, claude_pid: int, prompt: asyncio.Future[Any], pane_id: str = ""

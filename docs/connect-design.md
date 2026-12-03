@@ -200,6 +200,27 @@ Learned on first real use (2026-12-02):
   tab's own name is kept in `~/.config/agentsidebar/tab-names.json` and given
   back when Claude exits.
 
+## Turning on Remote Control (Martin, 2026-12-03)
+
+When fwdbuilder says `remote: "off"`, the card shows a struck-through RC.
+Clicking it types `/remote-control` and Enter, under the same rules as
+Restart: only on the person's click, only on their turn (fwdbuilder `idle`),
+and only at an empty message box. Martin chose "only on your turn" (option A)
+over typing while Claude works. No button when `remote` is unknown.
+
+Checked on Claude Code 2.1.335: turning it on prints one line
+("/remote-control is active · …") and returns to the box. When it's already on,
+the command opens a menu with Continue selected (it does not disconnect); the
+sidebar presses Esc, which closes it unchanged. A reply such as "requires a
+claude.ai subscription" is shown in the panel; any other question is left to
+the person.
+
+fwdbuilder's plugin reads Remote Control from the transcript only on hook
+events, so it keeps saying "off" until the session's next turn. The sidebar
+therefore keeps the claude.ai link Claude printed and shows RC as on until
+fwdbuilder reports a newer `statusAt` for that session (in memory only; a
+monitor restart forgets it).
+
 ## Reopen my sessions (D-036 in fwdbuilder; Martin, 2026-12-02)
 
 Moved later (D-036, 2026-12-02): with macOS's "Close windows when quitting

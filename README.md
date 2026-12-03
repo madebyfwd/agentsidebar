@@ -1,6 +1,7 @@
 <!-- Changed for agentsidebar (madebyfwd), 2026-12-02: renamed from iterm-agents to agentsidebar;
      added the fwdbuilder sections; now the only README (the Chinese one was dropped);
-     new screenshots with made-up sessions; "your turn" wording. -->
+     new screenshots with made-up sessions; "your turn" wording;
+     2026-12-03: turning on Remote Control from a card. -->
 
 # agentsidebar
 
@@ -277,7 +278,8 @@ you can connect the sidebar to it to:
 - group sessions by app, using the apps in your fwdbuilder space;
 - show fwdbuilder's status for Claude Code sessions: waiting for your OK, your
   turn, what it's working on, its roadmap item, and Remote Control on or off
-  (this needs the fwdbuilder plugin in Claude Code);
+  (this needs the fwdbuilder plugin in Claude Code); click a struck-through
+  RC to turn Remote Control on;
 - open an app's page on fwdbuilder.com from its heading.
 - name each Claude Code tab after its session (unless you renamed it with
   `/rename`); the tab gets its usual name back when Claude exits.
@@ -321,6 +323,23 @@ answers for you: it asks you to answer in the tab and waits up to 2 minutes.
 Choosing "Stay" ends the restart.
 Nothing from fwdbuilder can make the sidebar type, and the first restart shows
 you the exact text before it types.
+
+**Turning on Remote Control.** When fwdbuilder shows Remote Control as off, the
+card shows a struck-through **RC**. Clicking it, on your turn only, types one
+line into that tab:
+
+```
+/remote-control
+```
+
+The same checks apply first: Claude Code must be waiting at an empty message
+box. The panel then reads Claude's answer and tells you whether Remote Control
+is on; the card's RC links to the session on claude.ai right away, even
+before fwdbuilder notices. If Claude replies with a message instead (for example, that Remote
+Control needs a claude.ai subscription), the panel shows it. If Claude asks
+a question, you answer it in the tab. If Remote Control turns out to be on
+already, Claude shows its menu; the sidebar presses Esc to close it, which
+changes nothing.
 
 ## Troubleshooting
 

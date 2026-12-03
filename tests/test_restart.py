@@ -149,3 +149,72 @@ async def test_restart_waits_for_the_answer_and_stops_on_stay() -> None:
     assert outcome == "stayed"
     assert events == [("restart-progress", {"session": "P1", "message": restart.QUESTION_NOTICE})]
     await server.fwdbuilder.close()
+
+
+# Added 2026-12-03: turning on Remote Control from a card.
+def typed_rc(*after: str, box: str = "") -> str:
+    """The screen after `/remote-control` was typed, with Claude's answer under it."""
+    return "\n".join(
+        [
+            "Earlier output",
+            f"{MARK} /remote-control",
+            *after,
+            BORDER,
+            f"{MARK} {box}",
+            BORDER,
+            "  ⏵⏵ auto mode on (shift+tab to cycle)",
+        ]
+    )
+
+
+def test_remote_control_turned_on() -> None:
+    text = typed_rc(
+        "  /remote-control is active · Continue here, on your phone, or at",
+        "  https://claude.ai/code/session_01CjwTy8KVCkQofi",
+    )
+    assert restart.remote_control_outcome(text) == (
+        "on",
+        "https://claude.ai/code/session_01CjwTy8KVCkQofi",
+    )
+    # A narrow pane wraps the link; it is joined back together.
+    wrapped = typed_rc(
+        "  /remote-control is active · Continue here, at https://claude.ai/code/sess",
+        "  ion_01CjwTy8KVCkQofi",
+    )
+    assert restart.remote_control_outcome(wrapped)[1].endswith("session_01CjwTy8KVCkQofi")
+
+
+def test_remote_control_already_on_shows_its_menu() -> None:
+    menu = "\n".join(
+        [
+            f"{MARK} /remote-control",
+            "  Remote Control",
+            "  This session is available in the Claude mobile app and at",
+            "    Disconnect this session",
+            "    Show QR code   Scan with your phone to open this session",
+            f"  {MARK} Continue",
+            "  ↑/↓ to navigate · Enter to select · Esc to close",
+        ]
+    )
+    assert restart.remote_control_outcome(menu)[0] == "already_on"
+
+
+def test_remote_control_reply_is_passed_on() -> None:
+    text = typed_rc("  ⎿  Remote Control requires a claude.ai subscription.")
+    assert restart.remote_control_outcome(text) == (
+        "message",
+        "Remote Control requires a claude.ai subscription.",
+    )
+
+
+def test_remote_control_other_question_is_left_to_the_person() -> None:
+    text = "\n".join([f"{MARK} /remote-control", "  Something new?", "  1. Yes", "  2. No"])
+    assert restart.remote_control_outcome(text)[0] == "question"
+
+
+def test_remote_control_waits_for_its_own_answer() -> None:
+    # Only the composer so far: no reply yet, keep waiting.
+    assert restart.remote_control_outcome(typed_rc()) == ("message", "")
+    # The command not echoed yet: an older result higher up doesn't count.
+    old = "\n".join(["/remote-control is active · earlier", BORDER, f"{MARK} ", BORDER])
+    assert restart.remote_control_outcome(old)[0] == "waiting"

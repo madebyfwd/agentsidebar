@@ -1,6 +1,7 @@
 # Changed for agentsidebar (madebyfwd), 2026-12-02: renamed from iterm-agents to agentsidebar;
 # added Connect to fwdbuilder, its session details, and Restart; fixed lint; waiting cards
-# say "your turn" (a filled dot until you look), like fwdbuilder.
+# say "your turn" (a filled dot until you look), like fwdbuilder; 2026-12-03: a struck-through
+# RC turns on Remote Control.
 """HTML UI template for the Toolbelt WebView."""
 
 from __future__ import annotations
@@ -381,6 +382,16 @@ AGENT_MONITOR_HTML = """<!DOCTYPE html>
     padding: 0 3px; font-size: 10px; flex: none;
   }
   [data-open-url] { cursor: pointer; }
+  /* Remote Control off: click to turn it on (only on your turn). */
+  .fwd-rc-off {
+    color: #808080; background: transparent; border: 1px solid #555; border-radius: 3px;
+    padding: 0 3px; font-size: 10px; flex: none; cursor: pointer; text-decoration: line-through;
+    font-family: inherit; line-height: inherit;
+  }
+  .fwd-rc-off:hover:not([aria-disabled="true"]) {
+    color: #4ec9b0; border-color: #2f6f62; text-decoration: none;
+  }
+  .fwd-rc-off[aria-disabled="true"] { cursor: default; opacity: 0.6; }
   /* iTerm2 won't reopen its tabs after it quits (docs/connect-design.md). */
   #restore-note {
     margin-bottom: 8px; padding: 6px 8px; font-size: 11px; color: #d4d4d4;
@@ -689,7 +700,7 @@ AGENT_MONITOR_HTML = """<!DOCTYPE html>
       cardPress = card && !ctxMenu && !labelEditorOpen && e.button === 0 &&
         !isSelectClick(e) && !e.target.closest('.label-editor') &&
         // Buttons and links on a card do their own thing, not focus the pane.
-        !e.target.closest('.card-menu, [data-open-url], [data-restart]') &&
+        !e.target.closest('.card-menu, [data-open-url], [data-restart], [data-rc-on]') &&
         (!e.pointerType || e.pointerType === 'mouse')
         ? {session: card.dataset.session, x: e.clientX, y: e.clientY, activated: false}
         : null;
@@ -745,6 +756,14 @@ AGENT_MONITOR_HTML = """<!DOCTYPE html>
         e.stopPropagation();
         const rect = menuButton.getBoundingClientRect();
         openActions(menuButton.closest('.agent'), rect.right, rect.bottom);
+        return;
+      }
+      const rcButton = e.target.closest('[data-rc-on]');
+      if (rcButton) {
+        e.stopPropagation();
+        if (rcButton.getAttribute('aria-disabled') !== 'true') {
+          turnOnRemoteControl(rcButton.dataset.rcOn);
+        }
         return;
       }
       const update = e.target.closest('[data-restart]');
@@ -1565,7 +1584,7 @@ AGENT_MONITOR_HTML = """<!DOCTYPE html>
       const outdated = fwd && fwd.pluginOutdated && fwd.status === 'idle' && fwd.claudeSessionId;
       const fwdLines = !fwd ? '' : [
         fwd.workingOn ? `<div class="fwd-working">${esc(fwd.workingOn)}</div>` : '',
-        fwd.item || (fwd.remote === 'on' && fwd.remoteUrl) || outdated
+        fwd.item || fwd.remote === 'on' || fwd.remote === 'off' || outdated
           ? `<div class="fwd-row">
                ${outdated
                  ? `<button type="button" class="fwd-update" data-restart="${escAttr(s.id)}"
@@ -1573,9 +1592,17 @@ AGENT_MONITOR_HTML = """<!DOCTYPE html>
                       aria-label="Restart to update">&#8635; Restart to update</button>`
                  : ''}
                ${fwd.item ? openable(fwd.item.title, fwd.item.url, 'fwd-item') : ''}
-               ${fwd.remote === 'on' && fwd.remoteUrl
-                 ? openable('RC', fwd.remoteUrl, 'fwd-rc',
-                     'Remote Control is on: open on claude.ai')
+               ${fwd.remote === 'on'
+                 ? openable('RC', fwd.remoteUrl, 'fwd-rc', fwd.remoteUrl
+                     ? 'Remote Control is on: open on claude.ai' : 'Remote Control is on')
+                 : ''}
+               ${fwd.remote === 'off'
+                 ? `<button type="button" class="fwd-rc-off" data-rc-on="${escAttr(s.id)}"
+                      aria-disabled="${fwd.status === 'idle' ? 'false' : 'true'}"
+                      title="${fwd.status === 'idle'
+                        ? 'Remote Control is off. Click to turn it on (types /remote-control)'
+                        : 'Remote Control is off. You can turn it on when it is your turn'}"
+                      aria-label="Turn on Remote Control">RC</button>`
                  : ''}
              </div>`
           : '',
@@ -1952,6 +1979,24 @@ AGENT_MONITOR_HTML = """<!DOCTYPE html>
         status.textContent = 'Could not confirm the restart. Check the tab.';
       }
       await loadSessions();
+    }
+
+    // Remote Control: types `/remote-control` into that tab, on your turn only.
+    async function turnOnRemoteControl(sessionId) {
+      const status = document.getElementById('group-status');
+      status.textContent = 'Turning on Remote Control…';
+      try {
+        const result = await panelRequest('/api/remote-control', true, {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({session: sessionId}),
+        }, 30000);
+        status.textContent = result.data.message;
+      } catch (error) {
+        status.textContent = 'Could not confirm Remote Control. Check the tab.';
+      }
+      await loadSessions();
+      if (fwdState && fwdState.state === 'connected') loadFwdbuilder();
     }
 
     async function openFwdbuilderUrl(url) {

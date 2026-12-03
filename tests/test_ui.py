@@ -874,6 +874,13 @@ assert.ok(!card3({id: 'p4', agent_type: 'claude', agent_state: 'running', path: 
   fwd: {...fwdIdle, status: 'running'}}).includes('fwd-update'), 'no update mark while running');
 assert.ok(!card3({id: 'p5', agent_type: 'claude', agent_state: 'idle', path: '/p',
   fwd: {...fwdIdle, pluginOutdated: false}}).includes('fwd-update'), 'only outdated sessions');
+// Remote Control off: a struck-through RC that turns it on, clickable only on your turn.
+assert.match(card3({id: 'p6', agent_type: 'claude', agent_state: 'idle', path: '/p', fwd: fwdIdle}),
+  /class="fwd-rc-off" data-rc-on="p6"\s+aria-disabled="false"/);
+assert.match(card3({id: 'p7', agent_type: 'claude', agent_state: 'running', path: '/p',
+  fwd: {...fwdIdle, status: 'running'}}), /data-rc-on="p7"\s+aria-disabled="true"/);
+assert.ok(!card3({id: 'p8', agent_type: 'claude', agent_state: 'idle', path: '/p',
+  fwd: {...fwdIdle, remote: null}}).includes('fwd-rc-off'), 'no button when the state is unknown');
 console.log('DONE fwdbuilder card');
 """,
         ],
