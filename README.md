@@ -1,6 +1,6 @@
 <!-- Changed for agentsidebar (madebyfwd), 2026-12-02: renamed from iterm-agents to agentsidebar;
      added the fwdbuilder sections; now the only README (the Chinese one was dropped);
-     new screenshots with made-up sessions. -->
+     new screenshots with made-up sessions; "your turn" wording. -->
 
 # agentsidebar
 
@@ -29,7 +29,8 @@ Based on [iterm-agents](https://github.com/faithk7/iterm-agents) by faithk7
 ## What you get
 
 - **Multiple windows** — an Agent Sidebar panel in every iTerm2 window.
-- **Live status** — `running` (working), `done` (just finished), or `idle`.
+- **Live status** — `running` (working), or `your turn` (waiting for you). A filled
+  dot (●) means it finished and you haven't looked yet; an empty dot (○) means you have.
 - **Repo grouping** — worktrees share their main repo's section. Create named, colored groups inside it.
 - **Click to jump** — focus a session's terminal pane.
 - **Search** — find sessions by name, repo, group, branch, or agent.
@@ -175,9 +176,9 @@ The **Agent Sidebar** panel opens in each window's toolbelt. If it is hidden, us
 3. Find that session in **Agent Sidebar**. You should see its agent badge and, with
    Shell Integration active, its repo/branch information.
 
-4. Submit a prompt and watch the status change to **running**, then **done**
-   when the monitor observes the turn ending. Click its row to focus that pane
-   and clear the done mark. Detection depends on the signals described below.
+4. Submit a prompt and watch the status change to **running**, then **● your
+   turn** when the monitor observes the turn ending. Click its row to focus that
+   pane; the dot turns empty (○). Detection depends on the signals described below.
 
 ## Automatic startup
 
@@ -242,8 +243,9 @@ uses uv.
 
 ## Usage
 
-- **done** means the current turn ended, not that the task succeeded. Clicking
-  the session clears its done mark.
+- **your turn** means the agent stopped and is waiting for you, not that the task
+  succeeded. A filled dot (●) means you haven't looked yet; clicking the session
+  empties it (○).
 - Right-click a session to add a label or mark it read. Labels disappear when
   the session or monitor exits.
 - Drag a session card or group header to reorder it within its repo or group.
@@ -379,7 +381,7 @@ port, use `uv run agentsidebar --port 50123`; choose an unused port.
 
 Local CLI processes identify agent sessions. Child processes, system activity
 signals, and terminal screen hints indicate whether a turn is running. A
-transition from running to idle produces a **done** mark.
+transition from running to idle marks the session **● your turn** until you look.
 
 Claude uses its `caffeinate` child as running evidence. When a known running
 turn loses that signal, the live spinner and elapsed timer above its input box

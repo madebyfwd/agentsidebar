@@ -29,6 +29,9 @@ Changes in agentsidebar (madebyfwd):
   dropped (the original project keeps its Chinese documentation). Added
   Restart's folder checks, naming Claude Code tabs after their fwdbuilder
   session, and dismissible notices.
+- 2026-12-02: Waiting cards say "your turn" (fwdbuilder's word) instead of
+  "done" and "idle"; a filled dot marks the ones not looked at yet. The
+  installer downloads the latest release.
 
 Each file changed in agentsidebar carries a note at its top saying so, with
 the date of the change, as section 2(a) of the GPL asks.

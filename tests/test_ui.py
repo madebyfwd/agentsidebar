@@ -516,9 +516,9 @@ assert.equal(writes, initialWrites, 'clearing done must preserve the card');
 assert.equal(cards[0], originalCard);
 assert.ok(classes.has('idle'));
 assert.ok(!classes.has('awaiting-user'));
-assert.equal(status.innerHTML, '&#9675; idle');
+assert.equal(status.innerHTML, '&#9675; your turn');
 assert.ok(!element('sessions').innerHTML.includes('data-session="two"'));
-assert.ok(element('count').textContent.includes('0 done'));
+assert.ok(element('count').textContent.includes('0 new'));
 (async () => {
   const pressedCard = { dataset: {session: 'two'} };
   const currentClickCard = {

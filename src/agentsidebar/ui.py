@@ -1,5 +1,6 @@
 # Changed for agentsidebar (madebyfwd), 2026-12-02: renamed from iterm-agents to agentsidebar;
-# added Connect to fwdbuilder, its session details, and Restart; fixed lint.
+# added Connect to fwdbuilder, its session details, and Restart; fixed lint; waiting cards
+# say "your turn" (a filled dot until you look), like fwdbuilder.
 """HTML UI template for the Toolbelt WebView."""
 
 from __future__ import annotations
@@ -266,7 +267,6 @@ AGENT_MONITOR_HTML = """<!DOCTYPE html>
   }
   @keyframes text-shine { from { background-position: 100% 0; } to { background-position: 0 0; } }
   .awaiting-user .status { color: #6fd3bf; }
-  .done-mark { width: 12px; height: 12px; vertical-align: middle; }
   /* One-time flash when a session finishes. */
   .agent.just-done { animation: done-glow 0.6s ease-out var(--flash-delay, 0s); }
   .just-done .status { animation: done-text 0.6s ease-out var(--flash-delay, 0s); }
@@ -436,7 +436,7 @@ AGENT_MONITOR_HTML = """<!DOCTYPE html>
     <span>
       <button class="refresh-btn" id="collapse-groups" title="Collapse all custom groups"
               aria-label="Collapse all custom groups" onclick="collapseAllGroups()">&#8648;</button>
-      <button class="refresh-btn" id="clear-all" title="Mark all done as read"
+      <button class="refresh-btn" id="clear-all" title="Mark all as seen"
               onclick="clearAllDone()">&#10003;</button>
       <button class="refresh-btn" id="toggle-repositories" title="Collapse all repositories"
               aria-label="Collapse all repositories" onclick="toggleCollapseAll()" disabled>
@@ -1186,7 +1186,7 @@ AGENT_MONITOR_HTML = """<!DOCTYPE html>
       card.classList.remove('awaiting-user');
       card.classList.add('idle');
       const status = card.querySelector('.status');
-      if (status) status.innerHTML = '&#9675; idle';
+      if (status) status.innerHTML = '&#9675; your turn';
     }
 
     function acknowledgeCard(sessionId) {
@@ -1485,7 +1485,7 @@ AGENT_MONITOR_HTML = """<!DOCTYPE html>
       document.getElementById('clear-all').disabled = awaiting === 0;
       const withAgent = sessions.filter(s => s.agent_type).length;
       document.getElementById('count').textContent =
-        sessions.length ? `${running} running / ${awaiting} done / ` +
+        sessions.length ? `${running} running / ${awaiting} new / ` +
         `${withAgent} agents / ${sessions.length} sessions` : '';
     }
 
@@ -1515,7 +1515,7 @@ AGENT_MONITOR_HTML = """<!DOCTYPE html>
     function groupSummary(items) {
       const running = items.filter(s => s.agent_state === 'running').length;
       const done = items.filter(s => s.agent_state === 'awaiting_user').length;
-      const statuses = [running && `${running} running`, done && `${done} done`];
+      const statuses = [running && `${running} running`, done && `${done} new`];
       return statuses.filter(Boolean).join(' · ') ||
         `${items.length} ${items.length === 1 ? 'session' : 'sessions'}`;
     }
@@ -1626,13 +1626,11 @@ AGENT_MONITOR_HTML = """<!DOCTYPE html>
         case 'running':
           return { cls: 'running', icon: '&#9679;', label: 'running' };
         case 'awaiting_user':
-          return { cls: 'awaiting-user', label: 'done', icon:
-            '<svg class="done-mark" viewBox="0 0 12 12" fill="none" stroke="currentColor" ' +
-            'stroke-linecap="round" stroke-linejoin="round">' +
-            '<circle cx="6" cy="6" r="5.2" stroke-width="1"/>' +
-            '<path d="M3.3 6.3l1.9 1.9 3.5-4" stroke-width="1.5"/></svg>' };
+          // Waiting for you, and you haven't looked yet: a filled dot.
+          return { cls: 'awaiting-user', icon: '&#9679;', label: 'your turn' };
         case 'idle':
-          return { cls: 'idle', icon: '&#9675;', label: 'idle' };
+          // Waiting for you, already seen: an empty dot. Same words as fwdbuilder.
+          return { cls: 'idle', icon: '&#9675;', label: 'your turn' };
         case 'waiting':
           return { cls: 'waiting', icon: '&#9888;', label: 'needs OK' };
         default:
