@@ -1,11 +1,14 @@
 #!/bin/bash
 # Changed for agentsidebar (madebyfwd), 2026-12-02: renamed from iterm-agents to agentsidebar;
-# added a hint about iTerm2's Python runtime after updates.
+# added a hint about iTerm2's Python runtime after updates; downloads the latest
+# release instead of the main branch (--main for the newest code).
 # Install agentsidebar on macOS without Homebrew or a preinstalled Python.
 set -euo pipefail
 
 install_dir="$HOME/.local/share/agentsidebar"
 source_dir=""
+use_main=false
+repo_url="https://github.com/madebyfwd/agentsidebar"
 autolaunch=true
 force_autolaunch=false
 work_dir=""
@@ -15,10 +18,12 @@ usage() {
 Usage: bash install.sh [options]
 
 Install agentsidebar and its iTerm2 AutoLaunch wrapper on macOS.
-Downloads the main branch unless --source is supplied. Requires working Git.
+Downloads the latest release unless --source or --main is supplied.
+Requires working Git.
 
 Options:
   --source DIR          Install from a local checkout instead of downloading
+  --main                Install the newest code from the main branch, not a release
   --install-dir DIR     Use a dedicated install directory (default: ~/.local/share/agentsidebar)
   --no-autolaunch       Install the monitor without automatic startup
   --force-autolaunch    Replace an existing AutoLaunch wrapper
@@ -49,6 +54,7 @@ main() {
                 fi
                 shift 2
                 ;;
+            --main) use_main=true; shift ;;
             --no-autolaunch) autolaunch=false; shift ;;
             --force-autolaunch) force_autolaunch=true; shift ;;
             -h|--help) usage; return ;;
@@ -100,9 +106,23 @@ main() {
     fi
 
     if [[ -z "$source_dir" ]]; then
-        printf 'Downloading agentsidebar...\n'
+        archive="refs/heads/main"
+        if [[ "$use_main" == false ]]; then
+            # The latest release's page redirects to its tag.
+            latest="$(curl --fail --silent --show-error --location --retry 3 \
+                --output /dev/null --write-out '%{url_effective}' "$repo_url/releases/latest")" ||
+                die "Couldn't reach GitHub to find the latest release."
+            tag="${latest##*/releases/tag/}"
+            if [[ "$tag" == "$latest" || ! "$tag" =~ ^v[0-9A-Za-z.-]+$ ]]; then
+                die "Couldn't find the latest release. Use --main for the newest code."
+            fi
+            archive="refs/tags/$tag"
+            printf 'Downloading agentsidebar %s...\n' "$tag"
+        else
+            printf 'Downloading agentsidebar (main branch)...\n'
+        fi
         curl --fail --show-error --location --retry 3 \
-            https://codeload.github.com/madebyfwd/agentsidebar/tar.gz/refs/heads/main \
+            "https://codeload.github.com/madebyfwd/agentsidebar/tar.gz/$archive" \
             --output "$work_dir/source.tar.gz"
         mkdir "$work_dir/source"
         tar -xzf "$work_dir/source.tar.gz" --strip-components=1 -C "$work_dir/source"

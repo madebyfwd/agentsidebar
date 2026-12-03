@@ -1,5 +1,6 @@
 <!-- Changed for agentsidebar (madebyfwd), 2026-12-02: renamed from iterm-agents to agentsidebar;
-     added the fwdbuilder sections; now the only README (the Chinese one was dropped). -->
+     added the fwdbuilder sections; now the only README (the Chinese one was dropped);
+     new screenshots with made-up sessions. -->
 
 # agentsidebar
 
@@ -7,6 +8,9 @@ An iTerm2 toolbelt panel that watches your terminal sessions and shows which
 coding agents are running, including Claude Code, Codex, Cursor Agent, Devin,
 Kimi Code, Qoder CN, and Antigravity CLI. See at a glance which turn is still
 working and which just finished, then click through to that pane.
+
+Based on [iterm-agents](https://github.com/faithk7/iterm-agents) by faithk7
+(GPL-2.0); see [Acknowledgements](#acknowledgements) and [NOTICE](NOTICE).
 
 ![The full iTerm2 window with terminal panes and the Agent Sidebar toolbelt on the right](docs/iterm-window.png)
 
@@ -76,7 +80,8 @@ curl -fsSL https://raw.githubusercontent.com/madebyfwd/agentsidebar/main/install
 
 The [installer](install.sh) sets up uv, Python, dependencies, and automatic
 startup with iTerm2. It installs under
-`~/.local/share/agentsidebar` and requires no Homebrew or `sudo`.
+`~/.local/share/agentsidebar` and requires no Homebrew or `sudo`. It installs the latest
+release; add `--main` (`... | bash -s -- --main`) for the newest code.
 
 ### Start using it
 
@@ -279,6 +284,8 @@ you can connect the sidebar to it to:
   after that; right-click an app heading to move it.
 - see your sessions elsewhere (other terminals, the cloud, another Mac) in one
   line at the bottom.
+
+<img src="docs/agents-panel.png" width="245" alt="The Agent Sidebar panel connected to fwdbuilder, with sessions grouped by app">
 
 To connect, click **Connect to fwdbuilder** at the bottom of the panel. A
 fwdbuilder page opens in your browser so you can approve this Mac. The sidebar

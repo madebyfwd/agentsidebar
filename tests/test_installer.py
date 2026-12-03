@@ -48,9 +48,14 @@ while [[ $# -gt 0 ]]; do
     case "$1" in
         --output) output="$2"; shift 2 ;;
         https://astral.sh/uv/install.sh) bootstrap=true; shift ;;
+        */releases/latest) latest=true; shift ;;
         *) shift ;;
     esac
 done
+if [[ "${latest:-false}" == true ]]; then
+    printf '%s' "${ITERM_TEST_LATEST:-https://github.com/madebyfwd/agentsidebar/releases/tag/v0.1.0}"
+    exit 0
+fi
 if [[ "$bootstrap" == true ]]; then
     cat > "$output" <<'BOOTSTRAP'
 mkdir -p "$UV_UNMANAGED_INSTALL"
@@ -123,7 +128,8 @@ def test_download_install_bootstraps_uv_and_installs_autolaunch(
     assert result.returncode == 0, result.stderr
     log = command_log(installer_environment)
     assert "https://astral.sh/uv/install.sh\n" in log
-    assert "https://codeload.github.com/madebyfwd/agentsidebar/tar.gz/refs/heads/main\n" in log
+    assert "https://codeload.github.com/madebyfwd/agentsidebar/tar.gz/refs/tags/v0.1.0\n" in log
+    assert "agentsidebar v0.1.0" in result.stdout
     assert "--install-autolaunch\n" in log
     assert "--force\n" not in log
     assert (Path(installer_environment["ITERM_TEST_INSTALL"]) / "tools/uv").is_file()
@@ -146,6 +152,11 @@ def test_failed_download_does_not_run_installation(
 ) -> None:
     installer_environment["ITERM_TEST_CURL_FAIL"] = "1"
     result = run_installer(installer_environment)
+    assert result.returncode != 0
+    assert "Couldn't reach GitHub" in result.stderr
+    assert "uv\n" not in command_log(installer_environment)
+    # The main branch download fails with curl's own error.
+    result = run_installer(installer_environment, "--main")
     assert result.returncode == 22
     assert "uv\n" not in command_log(installer_environment)
     assert "Installed!" not in result.stdout
@@ -177,3 +188,22 @@ def test_unmanaged_install_directory_is_preserved(installer_environment: dict[st
     assert result.returncode != 0
     assert "unmanaged directory" in result.stderr
     assert important_file.read_text() == "keep me"
+
+
+def test_main_option_downloads_the_main_branch(installer_environment: dict[str, str]) -> None:
+    result = run_installer(installer_environment, "--main", "--no-autolaunch")
+    assert result.returncode == 0, result.stderr
+    log = command_log(installer_environment)
+    assert "https://codeload.github.com/madebyfwd/agentsidebar/tar.gz/refs/heads/main\n" in log
+    assert "/releases/latest" not in log
+
+
+def test_no_release_stops_before_downloading(installer_environment: dict[str, str]) -> None:
+    environment = {
+        **installer_environment,
+        "ITERM_TEST_LATEST": "https://github.com/madebyfwd/agentsidebar/releases",
+    }
+    result = run_installer(environment, "--no-autolaunch")
+    assert result.returncode != 0
+    assert "--main" in result.stderr
+    assert "codeload" not in command_log(environment)
