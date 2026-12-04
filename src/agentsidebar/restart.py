@@ -1,5 +1,6 @@
 # Added for agentsidebar (madebyfwd), 2026-12-02: Restart (D-034 and its amendment).
-# Changed 2026-12-03: turning on Remote Control from the card.
+# Changed 2026-12-03: turning on Remote Control from the card;
+# a suggested message doesn't count as typed text.
 """Checks for the two times Agent Sidebar types into a terminal.
 
 Restart types exactly two lines, only on the person's click: `/exit` into
@@ -141,12 +142,22 @@ def exit_question(screen_text: str) -> bool:
     )
 
 
+def typed_text(cells: list[tuple[str, bool]]) -> str:
+    """A prompt line's text with Claude Code's suggestion blanked out.
+
+    Claude Code shows a suggested next message dimmed (faint) in the box; text
+    the person typed is drawn normally. Each cell is (its text, whether faint).
+    """
+    return "".join(" " * len(text) if faint else text for text, faint in cells)
+
+
 def claude_composer(screen_text: str) -> Composer:
     """Whether Claude Code waits at an empty message box.
 
     "ready": the composer (a border, the prompt-mark line, a border) is the
     latest one on screen, nothing follows the mark (U+276F), and no turn is
-    running. "text": something is in the box (or a suggestion is shown);
+    running. "text": something is typed in the box (pass the screen through
+    typed_text so a dimmed suggestion doesn't count);
     "busy": a turn is running; "none": no composer, e.g. a permission
     question or a menu.
     """

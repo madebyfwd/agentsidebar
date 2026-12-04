@@ -972,6 +972,7 @@ async def test_remote_control_types_one_command_on_your_turn(
         return pane.after if pane.typed else ready
 
     monkeypatch.setattr(server, "_screen_text", screen_text)
+    monkeypatch.setattr(server, "_composer_screen_text", screen_text)
 
     async def reload(**overrides: Any) -> None:
         sessions_fake.sessions = [session(**overrides)]

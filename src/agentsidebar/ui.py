@@ -1,7 +1,7 @@
 # Changed for agentsidebar (madebyfwd), 2026-12-02: renamed from iterm-agents to agentsidebar;
 # added Connect to fwdbuilder, its session details, and Restart; fixed lint; waiting cards
 # say "your turn" (a filled dot until you look), like fwdbuilder; 2026-12-03: a struck-through
-# RC turns on Remote Control.
+# RC turns on Remote Control; the bottom line keeps its buttons between redraws.
 """HTML UI template for the Toolbelt WebView."""
 
 from __future__ import annotations
@@ -1731,10 +1731,17 @@ AGENT_MONITOR_HTML = """<!DOCTYPE html>
     // Optional fwdbuilder connection (docs/connect-design.md). The monitor
     // talks to fwdbuilder; this page only shows its state and sends actions.
     let fwdState = null;
+    let fwdDrawn = null;
     function renderFwdbuilder(state) {
       fwdState = state;
       showSortButton(state);
       const line = document.getElementById('fwdbuilder');
+      // Redraw only when what the line shows changes: the session list updates
+      // often, and a button swapped between press and release loses the click.
+      const drawn = JSON.stringify([state, elsewhereOpen,
+        state?.state === 'connected' ? outdatedSessions().map(s => s.id) : []]);
+      if (drawn === fwdDrawn) return;
+      fwdDrawn = drawn;
       line.replaceChildren();
       if (!state) return;
       const text = (value, className = '') => {

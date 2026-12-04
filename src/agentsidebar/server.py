@@ -1,6 +1,6 @@
 # Changed for agentsidebar (madebyfwd), 2026-12-02: renamed from iterm-agents to agentsidebar;
 # added Connect to fwdbuilder, its session details, and Restart; fixed lint.
-# 2026-12-03: turn on Remote Control from a card.
+# 2026-12-03: turn on Remote Control from a card; Restart ignores a suggested message.
 """Web server and iTerm2 integration for the agent monitor."""
 
 from __future__ import annotations
@@ -1034,7 +1034,7 @@ class AgentMonitorServer:
         shell_pid = await asyncio.to_thread(restart.parent_pid, claude_pid)
         if not shell_pid:
             return refuse("Couldn't find the tab's shell.")
-        screen = await self._screen_text(session)
+        screen = await self._composer_screen_text(session)
         state = restart.claude_composer(screen or "")
         if state != "ready":
             return refuse(restart.REFUSALS[state])
@@ -1113,7 +1113,7 @@ class AgentMonitorServer:
             return result(False, "fwdbuilder doesn't show Remote Control as off.")
         if match["status"] != "idle":
             return result(False, "This only works on your turn.")
-        state = restart.claude_composer(await self._screen_text(session) or "")
+        state = restart.claude_composer(await self._composer_screen_text(session) or "")
         if state != "ready":
             return result(False, restart.REFUSALS[state].replace("Restart", "This"))
 
@@ -1920,6 +1920,31 @@ class AgentMonitorServer:
                     screen.line(index).string.replace("\0", " ")
                     for index in range(screen.number_of_lines)
                 )
+            except Exception:
+                return None
+
+    async def _composer_screen_text(self, session: iterm2.session.Session) -> str | None:
+        """Like _screen_text, but Claude Code's dimmed suggestion on a prompt line is blanked,
+        so a suggested message doesn't read as text the person typed."""
+        async with self._scan_rpc_gate:
+            try:
+                screen = await session.async_get_screen_contents()
+                lines = []
+                for index in range(screen.number_of_lines):
+                    line = screen.line(index)
+                    text = line.string.replace("\0", " ")
+                    if text.lstrip().startswith(restart.PROMPT_MARK):
+                        cells = []
+                        for x in range(len(text) + 1):
+                            try:
+                                cell = line.string_at(x)
+                            except IndexError:
+                                break
+                            style = line.style_at(x)
+                            cells.append((cell.replace("\0", " "), bool(style and style.faint)))
+                        text = restart.typed_text(cells)
+                    lines.append(text)
+                return "\n".join(lines)
             except Exception:
                 return None
 

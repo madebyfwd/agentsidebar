@@ -784,6 +784,9 @@ assert.equal(line().text, 'fwdbuilder · madebyfwd', 'hiding never hides a conne
 
 render({...base, state: 'connected', spaceName: 'madebyfwd', unreachable: true});
 assert.equal(line().text, 'fwdbuilder · madebyfwd unreachable');
+const before = line().children[0];
+render({...base, state: 'connected', spaceName: 'madebyfwd', unreachable: true});
+assert.equal(line().children[0], before, 'an unchanged line keeps its buttons, so clicks land');
 
 render({...base, state: 'disconnected'});
 assert.equal(line().text, 'Disconnected from fwdbuilder · Connect again');

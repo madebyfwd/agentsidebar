@@ -34,6 +34,9 @@ Changes in agentsidebar (madebyfwd):
   installer downloads the latest release.
 - 2026-12-03: A struck-through RC on a card turns on Remote Control: on the
   person's click, on their turn only, it types `/remote-control`.
+- 2026-12-03: Restart and Remote Control ignore Claude Code's dimmed
+  suggested message; the "Restart sessions for the update" button keeps
+  working while sessions update.
 
 Each file changed in agentsidebar carries a note at its top saying so, with
 the date of the change, as section 2(a) of the GPL asks.

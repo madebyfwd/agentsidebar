@@ -218,3 +218,13 @@ def test_remote_control_waits_for_its_own_answer() -> None:
     # The command not echoed yet: an older result higher up doesn't count.
     old = "\n".join(["/remote-control is active · earlier", BORDER, f"{MARK} ", BORDER])
     assert restart.remote_control_outcome(old)[0] == "waiting"
+
+
+def test_a_suggested_message_is_not_typed_text() -> None:
+    # Claude Code dims its suggestion ("push it once tests pass"); typed text is drawn normally.
+    suggestion = [(MARK, False), ("\xa0", False)] + [(c, True) for c in "push it once tests pass"]
+    assert restart.claude_composer(screen(restart.typed_text(suggestion)[2:])) == "ready"
+    typed = [(MARK, False), (" ", False)] + [(c, False) for c in "half-typed"]
+    assert restart.claude_composer(screen(restart.typed_text(typed)[2:])) == "text"
+    mixed = [(MARK, False), (" ", False), ("p", False), ("ush", True)]
+    assert restart.claude_composer(screen(restart.typed_text(mixed)[2:])) == "text"
