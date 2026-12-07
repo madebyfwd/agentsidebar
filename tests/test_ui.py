@@ -894,6 +894,28 @@ const stale = card3({id: 'p9', agent_type: 'claude', agent_state: 'idle', path: 
   fwd: {...fwdIdle, updatePluginFirst: true}});
 assert.ok(!stale.includes('fwd-update"'), 'no Restart when it would not update');
 assert.match(stale, /class="fwd-update-first"[^>]*>update the plugin first</);
+// Size and model, from the transcript on this Mac.
+const sized = (level, context, extra = {}) => card3({id: 'p10', agent_type: 'claude',
+  agent_state: 'idle', path: '/p', size: {context, model: 'sonnet', replies: 3, level}, ...extra});
+const quiet = sized('ok', 42000);
+assert.match(quiet, /class="agent-type claude sonnet">sonnet</);
+assert.match(quiet, /title="Context 42k: fine"/);
+assert.ok(!quiet.includes('42k</span>') && !quiet.includes('data-compact'), 'no number, no button');
+assert.match(sized('big', 190000), /color:#d7ba7d">190k</);
+const huge = sized('compact', 316000);
+assert.match(huge, /color:#f0a58f">316k</);
+assert.match(huge, /data-compact="p10"\s+aria-disabled="false"/);
+assert.ok(huge.includes('</svg>Compact</button>'), 'the word, without fwdbuilder too');
+const busy = sized('compact', 292000, {agent_state: 'running'});
+assert.match(busy, /aria-disabled="true"/);
+assert.match(busy, /after it finishes/);
+const both = card3({id: 'p11', agent_type: 'claude', agent_state: 'idle', path: '/p',
+  fwd: fwdIdle, size: {context: 288000, model: 'opus', replies: 9, level: 'compact'}});
+assert.ok(both.includes('Restart to update') && both.includes('</svg></button>'),
+  'next to Restart it is the icon alone');
+assert.ok(!card3({id: 'p12', agent_type: 'codex', agent_state: 'idle', path: '/p',
+  size: {context: 316000, model: 'opus', replies: 1, level: 'compact'}}).includes('ctx'),
+  'only Claude cards');
 // Remote Control off: a struck-through RC that turns it on, clickable only on your turn.
 assert.match(card3({id: 'p6', agent_type: 'claude', agent_state: 'idle', path: '/p', fwd: fwdIdle}),
   /class="fwd-rc-off" data-rc-on="p6"\s+aria-disabled="false"/);

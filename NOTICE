@@ -40,6 +40,10 @@ Changes in agentsidebar (madebyfwd):
 - 2026-12-07: When the fwdbuilder plugin on this Mac is no newer than what a
   session runs, the panel says to update the plugin first instead of offering
   a restart that wouldn't help.
+- 2026-12-07: Claude Code cards show the model and how big the conversation is
+  (src/agentsidebar/sizes.py, read from Claude Code's files on this Mac), and
+  big sessions get a Compact button: on the person's click, on their turn
+  only, it types `/compact`.
 
 Each file changed in agentsidebar carries a note at its top saying so, with
 the date of the change, as section 2(a) of the GPL asks.

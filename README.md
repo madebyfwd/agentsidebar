@@ -2,7 +2,7 @@
      added the fwdbuilder sections; now the only README (the Chinese one was dropped);
      new screenshots with made-up sessions; "your turn" wording;
      2026-12-03: turning on Remote Control from a card;
-     2026-12-07: "update the plugin first". -->
+     2026-12-07: "update the plugin first"; session size, model and Compact. -->
 
 # agentsidebar
 
@@ -258,6 +258,15 @@ uses uv.
   ungroup it.
 - A new group starts at its session card's position. Click its name to collapse
   it. Right-click the group header to rename, recolor, or ungroup it.
+- Claude Code cards show the session's model (**opus**, **sonnet**) and a small
+  ring for how big the conversation is. Every reply sends the whole
+  conversation again, so big ones use your Claude limits fastest. Under 150k
+  tokens the ring is grey; from 150k it turns amber and shows the size; from
+  250k it turns coral, the card gets a **Compact** button, and the header counts
+  it as a big session. Agent Sidebar reads this from Claude Code's own files on
+  your Mac (`~/.claude/sessions` and the session's transcript); nothing is
+  sent. To change the limits, put `"bigSessionTokens": 150000` and
+  `"compactSessionTokens": 250000` in `~/.config/agentsidebar/panel.json`.
 - **Close group…** closes the group's terminal sessions after you confirm.
   Choose **Ungroup sessions** to dissolve the group and keep the sessions open.
 - `Cmd`-, `Ctrl`-, or `Shift`-click cards to select several, and `Esc`
@@ -348,6 +357,17 @@ Control needs a claude.ai subscription), the panel shows it. If Claude asks
 a question, you answer it in the tab. If Remote Control turns out to be on
 already, Claude shows its menu; the sidebar presses Esc to close it, which
 changes nothing.
+
+**Compacting a big session.** Clicking **Compact** on a card (or **Compact
+session** in its right-click menu) types one line into that tab, on your turn
+only and at an empty message box:
+
+```
+/compact
+```
+
+This one works without fwdbuilder too. While Claude is working, the button is
+greyed out ("after it finishes").
 
 ## Troubleshooting
 

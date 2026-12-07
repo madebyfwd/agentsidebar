@@ -2,7 +2,8 @@
 # added Connect to fwdbuilder, its session details, and Restart; fixed lint; waiting cards
 # say "your turn" (a filled dot until you look), like fwdbuilder; 2026-12-03: a struck-through
 # RC turns on Remote Control; the bottom line keeps its buttons between redraws;
-# 2026-12-07: says to update the fwdbuilder plugin first when a restart wouldn't.
+# 2026-12-07: says to update the fwdbuilder plugin first when a restart wouldn't; session
+# size, model and Compact on Claude Code cards.
 """HTML UI template for the Toolbelt WebView."""
 
 from __future__ import annotations
@@ -292,6 +293,19 @@ AGENT_MONITOR_HTML = """<!DOCTYPE html>
   }
   .agent-type.agy { background: linear-gradient(to right, #234f85, #8d3043); color: #fff3f4; }
   .agent-type.claude { background: #452c22; color: #e08a63; }
+  .agent-type.claude.sonnet { background: #3a3326; color: #d9b98a; }
+  .ctx { display: inline-flex; align-items: center; gap: 3px; font-size: 10px; color: #9d9d9d; }
+  .big-sessions { font-size: 10px; font-weight: normal; color: #9d9d9d; margin-left: 6px; }
+  .fwd-compact {
+    display: inline-flex; align-items: center; gap: 3px; font: inherit; font-size: 10px;
+    color: #f0a58f; background: transparent; border: 1px solid #7a4a3f; border-radius: 3px;
+    padding: 0 5px; flex: none; cursor: pointer;
+  }
+  .fwd-compact:hover { background: #3d2622; }
+  .fwd-compact[aria-disabled="true"] {
+    color: #8a8a8a; border-color: #4a4a4a; background: transparent; cursor: default;
+  }
+  .fwd-after { color: #8a8a8a; white-space: nowrap; }
   .agent-type.codex { background: #1a3a5c; color: #61afef; }
   .agent-type.cursor { background: #2a2a4a; color: #b4b4f0; }
   .agent-type.devin { background: #3a2a4a; color: #d4a4e8; }
@@ -458,7 +472,7 @@ AGENT_MONITOR_HTML = """<!DOCTYPE html>
 </head>
 <body>
   <div class="header">
-    <span class="title">Agent Sidebar</span>
+    <span class="title">Agent Sidebar <span id="big-sessions" class="big-sessions"></span></span>
     <span>
       <button class="refresh-btn" id="collapse-groups" title="Collapse all custom groups"
               aria-label="Collapse all custom groups" onclick="collapseAllGroups()">&#8648;</button>
@@ -715,7 +729,8 @@ AGENT_MONITOR_HTML = """<!DOCTYPE html>
       cardPress = card && !ctxMenu && !labelEditorOpen && e.button === 0 &&
         !isSelectClick(e) && !e.target.closest('.label-editor') &&
         // Buttons and links on a card do their own thing, not focus the pane.
-        !e.target.closest('.card-menu, [data-open-url], [data-restart], [data-rc-on]') &&
+        !e.target.closest(
+          '.card-menu, [data-open-url], [data-restart], [data-rc-on], [data-compact]') &&
         (!e.pointerType || e.pointerType === 'mouse')
         ? {session: card.dataset.session, x: e.clientX, y: e.clientY, activated: false}
         : null;
@@ -771,6 +786,14 @@ AGENT_MONITOR_HTML = """<!DOCTYPE html>
         e.stopPropagation();
         const rect = menuButton.getBoundingClientRect();
         openActions(menuButton.closest('.agent'), rect.right, rect.bottom);
+        return;
+      }
+      const compactTarget = e.target.closest('[data-compact]');
+      if (compactTarget) {
+        e.stopPropagation();
+        if (compactTarget.getAttribute('aria-disabled') !== 'true') {
+          compactSession(compactTarget.dataset.compact);
+        }
         return;
       }
       const rcButton = e.target.closest('[data-rc-on]');
@@ -981,6 +1004,13 @@ AGENT_MONITOR_HTML = """<!DOCTYPE html>
           ? ['Restart session', () => restartSessions([session], x, y)]
           : ['Restart session (only on your turn)', () => {}, {disabled: true}]);
       }
+      const info = session?.agent_type === 'claude' ? sizeInfo(session) : '';
+      if (info) {
+        items.push(yourTurn(session)
+          ? ['Compact session (/compact)', () => compactSession(sessionId)]
+          : ['Compact session (only on your turn)', () => {}, {disabled: true}]);
+        items.push([info, () => {}, {disabled: true}]);
+      }
       if (session) {
         const siblings = itemsInRepo(session.root_repo || '');
         const keys = session.group
@@ -1106,6 +1136,7 @@ AGENT_MONITOR_HTML = """<!DOCTYPE html>
       [/^(Label|Rename)/, '✎'], [/^Focus/, '◎'], [/^Remove from group/, '⊖'],
       [/^Ungroup/, '⊘'], [/^Mark as read/, '✓'], [/^Move up/, '↑'], [/^Move down/, '↓'],
       [/^Change color/, '◐'], [/^Clear selection/, '↺'], [/^Restart/, '↻'], [/^Sort/, '⇅'],
+      [/^Compact/, '⇣'],
     ];
 
     function openMenu(items, x, y, message = '') {
@@ -1357,6 +1388,7 @@ AGENT_MONITOR_HTML = """<!DOCTYPE html>
           lastStates.set(s.id, s.agent_state);
         }
         allSessions = sessions;
+        showBigSessions(sessions);
         if (fwdState && fwdState.state === 'connected') renderFwdbuilder(fwdState);
         for (const id of selectedSessions) {
           if (!sessions.some(row => row.id === id)) selectedSessions.delete(id);
@@ -1572,10 +1604,84 @@ AGENT_MONITOR_HTML = """<!DOCTYPE html>
       </div>`;
     }
 
+    // Session size (from Claude Code's transcript on this Mac) and Compact.
+    const COMPACT_ICON = '<svg width="10" height="10" viewBox="0 0 12 12" fill="none" ' +
+      'stroke="currentColor" stroke-width="1.5" stroke-linecap="round" ' +
+      'stroke-linejoin="round" aria-hidden="true">' +
+      '<path d="M6 1v4M3.5 2.5 6 5l2.5-2.5M6 11V7M3.5 9.5 6 7l2.5 2.5"/></svg>';
+    const RING_FULL = 300000;
+    const kTokens = n => `${Math.round(n / 1000).toLocaleString('en-US')}k`;
+    function yourTurn(s) {
+      return s.fwd ? s.fwd.status === 'idle'
+        : s.agent_state === 'idle' || s.agent_state === 'awaiting_user';
+    }
+    function sizeRing(s) {
+      const size = s.agent_type === 'claude' ? s.size : null;
+      if (!size || size.context == null) return '';
+      const color = {big: '#d7ba7d', compact: '#f0a58f'}[size.level] || '#7a7a7a';
+      const length = (Math.min(1, size.context / RING_FULL) * 28.3).toFixed(1);
+      const title = {
+        ok: `Context ${kTokens(size.context)}: fine`,
+        big: `Context ${kTokens(size.context)}: getting big; compact at a natural break`,
+        compact: `Context ${kTokens(size.context)}: compact recommended. ` +
+          'Every reply sends all of it again',
+      }[size.level] || '';
+      const number = size.level === 'ok' ? ''
+        : `<span style="color:${color}">${kTokens(size.context)}</span>`;
+      return `<span class="ctx" title="${escAttr(title)}">` +
+        '<svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">' +
+        '<circle cx="6" cy="6" r="4.5" fill="none" stroke="#444" stroke-width="2"/>' +
+        `<circle cx="6" cy="6" r="4.5" fill="none" stroke="${color}" stroke-width="2" ` +
+        `stroke-dasharray="${length} 28.3" transform="rotate(-90 6 6)"/></svg>${number}</span>`;
+    }
+    function compactButton(s, iconOnly) {
+      if (s.agent_type !== 'claude' || s.size?.level !== 'compact') return '';
+      const ready = yourTurn(s);
+      const button = `<button type="button" class="fwd-compact" data-compact="${escAttr(s.id)}"
+        aria-disabled="${ready ? 'false' : 'true'}" aria-label="Compact"
+        title="${ready ? 'Compact (types /compact in this tab)'
+          : 'Compact when it is your turn'}">${COMPACT_ICON}${iconOnly ? '' : 'Compact'}</button>`;
+      return ready || iconOnly ? button
+        : `${button}<span class="fwd-after">after it finishes</span>`;
+    }
+    function sizeInfo(s) {
+      const size = s.size;
+      if (!size || size.context == null) return '';
+      const model = size.model ? size.model[0].toUpperCase() + size.model.slice(1) : '';
+      const replies = `${size.replies.toLocaleString('en-US')} ${size.replies === 1
+        ? 'reply' : 'replies'}`;
+      return [`Context ${kTokens(size.context)}`, model, replies].filter(Boolean).join(' · ');
+    }
+    async function compactSession(sessionId) {
+      const status = document.getElementById('group-status');
+      status.textContent = 'Compacting…';
+      try {
+        const result = await panelRequest('/api/compact', true, {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({session: sessionId}),
+        }, 15000);
+        status.textContent = result.data.ok ? '' : `Not compacted: ${result.data.message}`;
+      } catch (error) {
+        status.textContent = 'Could not confirm the compact. Check the tab.';
+      }
+      await loadSessions();
+    }
+    function showBigSessions(sessions) {
+      const big = sessions.filter(s => s.agent_type === 'claude' && s.size?.level === 'compact');
+      const note = document.getElementById('big-sessions');
+      note.textContent = big.length
+        ? `${big.length} big session${big.length === 1 ? '' : 's'}` : '';
+      note.title = big.length
+        ? 'Sessions over the compact size: every reply sends all of it again' : '';
+    }
+
     function renderCard(s) {
       const meta = stateMeta(s.agent_state);
+      const model = s.agent_type === 'claude' ? s.size?.model : null;
       const typeBadge = s.agent_type
-        ? `<span class="agent-type ${s.agent_type}">${s.agent_type}</span>`
+        ? `<span class="agent-type ${s.agent_type}${model ? ` ${esc(model)}` : ''}">` +
+          `${esc(model || s.agent_type)}</span>`
         : '';
       const labelTitle = s.label ? esc(s.label).replace(/"/g, '&quot;') : '';
       const labelChip = s.label
@@ -1599,9 +1705,12 @@ AGENT_MONITOR_HTML = """<!DOCTYPE html>
       const updateFirst = fwd && fwd.pluginOutdated && fwd.updatePluginFirst;
       const outdated = fwd && fwd.pluginOutdated && !updateFirst && fwd.status === 'idle' &&
         fwd.claudeSessionId;
-      const fwdLines = !fwd ? '' : [
+      const ring = sizeRing(s);
+      const compact = compactButton(s, Boolean(outdated));
+      const fwdLines = !fwd ? (compact ? `<div class="fwd-row">${compact}</div>` : '') : [
         fwd.workingOn ? `<div class="fwd-working">${esc(fwd.workingOn)}</div>` : '',
-        fwd.item || fwd.remote === 'on' || fwd.remote === 'off' || outdated || updateFirst
+        fwd.item || fwd.remote === 'on' || fwd.remote === 'off' || outdated || updateFirst ||
+          compact
           ? `<div class="fwd-row">
                ${updateFirst
                  ? `<span class="fwd-update-first" title="${escAttr(UPDATE_FIRST_TITLE)}"
@@ -1612,6 +1721,7 @@ AGENT_MONITOR_HTML = """<!DOCTYPE html>
                       title="Restart to update (started with an older fwdbuilder plugin)"
                       aria-label="Restart to update">&#8635; Restart to update</button>`
                  : ''}
+               ${compact}
                ${fwd.item ? openable(fwd.item.title, fwd.item.url, 'fwd-item') : ''}
                ${fwd.remote === 'on'
                  ? openable('RC', fwd.remoteUrl, 'fwd-rc', fwd.remoteUrl
@@ -1648,6 +1758,7 @@ AGENT_MONITOR_HTML = """<!DOCTYPE html>
         <div class="agent-top">
           <span class="status">${meta.icon} ${meta.label}</span>
           <span class="agent-top-right">
+            ${ring}
             ${typeBadge}
             <button type="button" class="card-menu" title="Actions" aria-label="Actions"
               draggable="false">⋯</button>

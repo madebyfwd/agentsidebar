@@ -1,5 +1,5 @@
 # Changed for agentsidebar (madebyfwd), 2026-12-02: renamed from iterm-agents to agentsidebar;
-# added fwdbuilder's details to SessionRow.
+# added fwdbuilder's details to SessionRow; 2026-12-07: session size.
 """Shared agent, process, Git, and session payload types.
 
 This module has no OS or iTerm2 dependencies so signal parsers and display
@@ -103,3 +103,5 @@ class SessionRow(_SessionMetadata, total=False):
     repo_remote: str
     # The panel section: a fwdbuilder app, else the repo (docs/connect-design.md).
     section: dict[str, Any]
+    # A Claude Code pane's context size, model and replies, from its transcript.
+    size: dict[str, Any]

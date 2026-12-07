@@ -1,13 +1,13 @@
 # Added for agentsidebar (madebyfwd), 2026-12-02: Restart (D-034 and its amendment).
 # Changed 2026-12-03: turning on Remote Control from the card;
-# a suggested message doesn't count as typed text.
-"""Checks for the two times Agent Sidebar types into a terminal.
+# a suggested message doesn't count as typed text; 2026-12-07: /compact.
+"""Checks for the times Agent Sidebar types into a terminal.
 
 Restart types exactly two lines, only on the person's click: `/exit` into
 Claude Code, then `claude --resume <id>` once the shell prompt is back.
-Turning on Remote Control types one line, `/remote-control`, also only on a
-click. Every check here must pass at the moment of the click
-(docs/connect-design.md).
+Turning on Remote Control types one line, `/remote-control`, and Compact
+types `/compact`, each also only on a click. Every check here must pass at
+the moment of the click (docs/connect-design.md).
 """
 
 from __future__ import annotations
@@ -184,6 +184,8 @@ REFUSALS = {
 
 
 REMOTE_CONTROL_LINE = "/remote-control"
+# The third command (D-034 amendment, Martin 2026-12-07): on a click, on your turn only.
+COMPACT_LINE = "/compact"
 REMOTE_CONTROL_TIMEOUT_SECONDS = 15.0
 REMOTE_CONTROL_URL = re.compile(r"https://claude\.ai/code/session_[A-Za-z0-9]{8,64}")
 RemoteControlOutcome = Literal["on", "already_on", "message", "question", "waiting"]

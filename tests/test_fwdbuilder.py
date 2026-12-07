@@ -1100,3 +1100,61 @@ def test_update_the_plugin_first_when_this_mac_has_nothing_newer(
     )
     os.utime(no_real_plugins, (1, 1))
     assert card() is False
+
+
+async def test_compact_types_one_command_only_at_an_empty_box_on_your_turn(
+    sessions_fake: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from agentsidebar import restart
+
+    border = "─" * 40
+    screens = {
+        "ready": "\n".join(["Earlier", border, f"{restart.PROMPT_MARK} ", border]),
+        "text": "\n".join(["Earlier", border, f"{restart.PROMPT_MARK} half-typed", border]),
+    }
+    sessions_fake.sessions = [session(status="running")]
+    connection, _, _ = connected(sessions_fake, tmp_path)
+    await connection.refresh()
+    server = server_module.AgentMonitorServer(connection=None, fwdbuilder=connection)  # type: ignore[arg-type]
+
+    class Pane:
+        def __init__(self) -> None:
+            self.typed: list[str] = []
+            self.screen = "ready"
+
+        async def async_send_text(self, text: str) -> None:
+            self.typed.append(text)
+
+    pane = Pane()
+    server._sessions_by_id = {PANE: pane}  # type: ignore[dict-item]
+    server._scan_cache = (1.0, [{"id": PANE, "agent_type": "claude"}])  # type: ignore[list-item]
+
+    async def screen_text(_session: Any) -> str:
+        return screens[pane.screen]
+
+    monkeypatch.setattr(server, "_composer_screen_text", screen_text)
+
+    assert "your turn" in (await server._compact_one(PANE))["message"]
+    sessions_fake.sessions = [session(status="idle")]
+    connection._retry_at = 0
+    await connection.refresh()
+    pane.screen = "text"
+    assert "message box isn't empty" in (await server._compact_one(PANE))["message"]
+    assert (await server._compact_one("OTHER"))["ok"] is False
+    assert pane.typed == [], "nothing is typed when a check fails"
+
+    pane.screen = "ready"
+    assert (await server._compact_one(PANE))["ok"] is True
+    assert pane.typed == ["/compact", "\r"]
+    await connection.close()
+
+
+async def test_compact_route_only_from_the_panel() -> None:
+    from aiohttp.test_utils import make_mocked_request
+
+    server = server_module.AgentMonitorServer(connection=None)  # type: ignore[arg-type]
+    request = make_mocked_request(
+        "POST", "/api/compact", headers={"Origin": "https://evil.example"}
+    )
+    with pytest.raises(web.HTTPForbidden):
+        await server._handle_compact(request)

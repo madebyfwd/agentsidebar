@@ -1,7 +1,8 @@
 # Changed for agentsidebar (madebyfwd), 2026-12-02: renamed from iterm-agents to agentsidebar;
 # added Connect to fwdbuilder, its session details, and Restart; fixed lint.
 # 2026-12-03: turn on Remote Control from a card; Restart ignores a suggested message.
-# 2026-12-07: says to update the fwdbuilder plugin when a restart wouldn't.
+# 2026-12-07: says to update the fwdbuilder plugin when a restart wouldn't; session size,
+# model and Compact on Claude Code cards.
 """Web server and iTerm2 integration for the agent monitor."""
 
 from __future__ import annotations
@@ -31,7 +32,7 @@ import iterm2.session
 import iterm2.tool
 from aiohttp import web
 
-from agentsidebar import restart, restoration
+from agentsidebar import restart, restoration, sizes
 from agentsidebar.detector import detect_agents
 from agentsidebar.fwdbuilder import (
     INSTALLED_PLUGINS,
@@ -172,6 +173,11 @@ class AgentMonitorServer:
         self._remote_on: dict[str, tuple[str, str]] = {}
         # The fwdbuilder plugin installed on this Mac, read again when its file changes.
         self._installed_plugin: tuple[float, str | None] = (-1.0, None)
+        # Each Claude Code pane's context size and model, from its transcript on this Mac.
+        self._transcripts = sizes.TranscriptSizes()
+        self._sizes: dict[str, dict[str, Any]] = {}
+        self._size_limits = (sizes.BIG_TOKENS, sizes.COMPACT_TOKENS)
+        self._sizes_task: asyncio.Task[None] | None = None
         # Section keys in the person's order; empty means fwdbuilder's order.
         self._section_order: list[str] = []
         # The "tabs won't come back" check: read-only, cached briefly.
@@ -208,6 +214,7 @@ class AgentMonitorServer:
         app.router.add_post("/api/fwdbuilder", self._handle_fwdbuilder_action)
         app.router.add_post("/api/restart", self._handle_restart)
         app.router.add_post("/api/remote-control", self._handle_remote_control)
+        app.router.add_post("/api/compact", self._handle_compact)
         app.router.add_post("/api/sections", self._handle_sections)
         app.router.add_get("/api/restoration", self._handle_restoration_state)
         app.router.add_post("/api/restoration", self._handle_restoration_action)
@@ -828,6 +835,40 @@ class AgentMonitorServer:
                 row["fwd"]["remoteUrl"] = turned_on[1] or None
         return waiting
 
+    def _refresh_sizes(self, rows: list[SessionRow]) -> None:
+        """Read new transcript lines in a thread; tell panels only when a size changes."""
+        if self._sizes_task is not None and not self._sizes_task.done():
+            return
+        pids = {
+            str(row["id"]): int(row.get("agent_pid") or 0)
+            for row in rows
+            if row.get("agent_type") == AgentType.CLAUDE.value and row.get("agent_pid")
+        }
+
+        async def refresh() -> None:
+            try:
+                settings = json.loads(restoration.settings_path().read_text())
+            except (OSError, ValueError):
+                settings = None
+            limits = sizes.thresholds(settings)
+            found = await asyncio.to_thread(
+                self._transcripts.for_processes, pids, sizes.claude_roots()
+            )
+            if found != self._sizes or limits != self._size_limits:
+                self._sizes, self._size_limits = found, limits
+                await self._broadcast_sse("sessions-changed")
+
+        self._sizes_task = asyncio.create_task(refresh())
+        self._detached_tasks.add(self._sizes_task)
+        self._sizes_task.add_done_callback(self._detached_done)
+
+    def _apply_sizes(self, rows: list[SessionRow]) -> None:
+        big, compact = self._size_limits
+        for row in rows:
+            size = self._sizes.get(str(row["id"]))
+            if size is not None and row.get("agent_type") == AgentType.CLAUDE.value:
+                row["size"] = {**size, "level": sizes.level(size["context"], big, compact)}
+
     def _installed_plugin_version(self) -> str | None:
         path = INSTALLED_PLUGINS
         try:
@@ -1115,6 +1156,53 @@ class AgentMonitorServer:
         result = await self._remote_control_one(pane_id)
         self._spawn_detached(self._broadcast_sse("sessions-changed"))
         return web.json_response(result)
+
+    async def _handle_compact(self, request: web.Request) -> web.Response:
+        """Compact one Claude Code session the person clicked (D-034's amendment)."""
+        # Same rule as Restart: only the panel itself, on a click there, can make us type.
+        if request.headers.get("Origin") != self.url.rstrip("/"):
+            raise web.HTTPForbidden(text="Requests must come from Agent Sidebar")
+        if request.content_type != "application/json":
+            raise web.HTTPUnsupportedMediaType()
+        try:
+            data = await request.json()
+        except ValueError as error:
+            raise web.HTTPBadRequest(text="Invalid JSON") from error
+        pane_id = data.get("session") if isinstance(data, dict) else None
+        if not isinstance(pane_id, str) or not pane_id:
+            raise web.HTTPBadRequest(text="Expected a session id")
+        result = await self._compact_one(pane_id)
+        self._spawn_detached(self._broadcast_sse("sessions-changed"))
+        return web.json_response(result)
+
+    async def _compact_one(self, pane_id: str) -> dict[str, Any]:
+        """Check at the moment of the click, then type `/compact` and Enter, nothing else."""
+
+        def result(ok: bool, message: str) -> dict[str, Any]:
+            return {"session": pane_id, "ok": ok, "message": message}
+
+        if pane_id in self._restarting:
+            return result(False, "Busy with this tab already.")
+        row = next((r for r in self._scan_cache[1] if r["id"] == pane_id), None)
+        session = self._sessions_by_id.get(pane_id)
+        if row is None or session is None or row.get("agent_type") != AgentType.CLAUDE.value:
+            return result(False, "This tab no longer runs Claude Code.")
+        match = next((s for s in self.fwdbuilder.sessions() if s["pane"] == pane_id.upper()), None)
+        if match is not None and match["status"] != "idle":
+            return result(False, "This only works on your turn.")
+        state = restart.claude_composer(await self._composer_screen_text(session) or "")
+        if state != "ready":
+            return result(False, restart.REFUSALS[state].replace("Restart", "Compact"))
+
+        self._restarting.add(pane_id)
+        try:
+            await session.async_send_text(restart.COMPACT_LINE)
+            # Separate Enter, so Claude reads a key press, not pasted text.
+            await asyncio.sleep(0.3)
+            await session.async_send_text("\r")
+        finally:
+            self._restarting.discard(pane_id)
+        return result(True, "Compacting. The size drops when Claude finishes.")
 
     async def _remote_control_one(self, pane_id: str) -> dict[str, Any]:
         """Check at the moment of the click, type `/remote-control`, then read the answer."""
@@ -1468,6 +1556,7 @@ class AgentMonitorServer:
             response = self._sessions_response(request, fresh=fresh)
             if fresh:
                 self._spawn_detached(self._broadcast_sse("sessions-changed"))
+                self._refresh_sizes(raw)
             return response
 
     def _refresh_sessions_in_background(self) -> None:
@@ -1492,6 +1581,7 @@ class AgentMonitorServer:
         timestamp, raw = self._scan_cache
         copies = [s.copy() for s in raw]
         waiting = self._apply_fwdbuilder(copies)
+        self._apply_sizes(copies)
         sessions = self._session_state.apply(copies, fresh=fresh, observed_at=timestamp)
         for row in sessions:
             # Shown as "needs OK"; the tracker saw it as running, so it never marks done.

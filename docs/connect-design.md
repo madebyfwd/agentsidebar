@@ -229,6 +229,32 @@ therefore keeps the claude.ai link Claude printed and shows RC as on until
 fwdbuilder reports a newer `statusAt` for that session (in memory only; a
 monitor restart forgets it).
 
+## Session size, model and Compact (Martin, 2026-12-07)
+
+Martin hit 81% of his weekly Claude limit; big contexts cost the most, since
+every reply resends the whole conversation. Design approved from a mockup
+(agentclone relayed it, 2026-12-07).
+
+- Data: `~/.claude/sessions/<pid>.json` gives the Claude process's session id
+  and folder; the transcript `~/.claude/projects/<folder>/<id>.jsonl` gives
+  each reply's usage. Context = the last reply's `input_tokens +
+  cache_read_input_tokens + cache_creation_input_tokens`; after a
+  `compact_boundary`, its `postTokens`. Model = the family in `message.model`.
+  Read on this Mac only, incrementally, in a thread after each scan. Works
+  without fwdbuilder.
+- Card: the "claude" badge says the model (opus clay, sonnet sand). A 12px
+  ring left of it fills toward 300k: grey under 150k, amber with the number
+  from 150k, coral with the number from 250k. Limits: `bigSessionTokens` and
+  `compactSessionTokens` in `~/.config/agentsidebar/panel.json`.
+- Compact (D-034 amendment: a third typed command): from 250k the card's row
+  gets a Compact button (icon only next to "Restart to update"), greyed with
+  "after it finishes" while Claude works. Also "Compact session (/compact)" in
+  the right-click menu, with "Context 316k · Opus · 1,959 replies". It types
+  `/compact` and Enter under Restart's rules: only on the person's click, on
+  their turn (fwdbuilder `idle` when known), at an empty message box, checked
+  at the click.
+- Header: "N big sessions" (over the compact limit). No pop-ups.
+
 ## Reopen my sessions (D-036 in fwdbuilder; Martin, 2026-12-02)
 
 Moved later (D-036, 2026-12-02): with macOS's "Close windows when quitting
