@@ -255,6 +255,33 @@ every reply resends the whole conversation. Design approved from a mockup
   at the click.
 - Header: "N big sessions" (over the compact limit). No pop-ups.
 
+## Asleep sessions (Martin, 2026-12-07)
+
+Approved from a mockup. A Claude Code session is asleep when Claude Code's
+`~/.claude/sessions/<pid>.json` says `status: "idle"` and its
+`statusUpdatedAt` is older than `asleepHours` (24 by default, in panel.json),
+and fwdbuilder (when connected) also says `idle`. What closing would leave,
+checked on this Mac only: `git status --porcelain` and `git rev-list --count
+HEAD --not --remotes` in its folder (when it has a remote), commands Claude
+started that still run (its descendants run through `shell-snapshots`), and
+Remote Control on. Rechecked every 30 s; git results kept 60 s.
+
+Several sessions often share a folder (Martin, 2026-12-07: 17 commits showed on
+the wrong one of two). Git only knows the folder, so the session's own
+transcript decides: a commit whose short id Claude printed when committing
+(`[main 1a2b3c4] …`), or a file its Edit, MultiEdit, Write or NotebookEdit
+tools changed, is its own. The rest show in grey ("17 commits not pushed in
+this folder") and don't block "nothing left", since closing the session
+leaves them as they are. No transcript found: everything counts as its own.
+
+The card says "asleep 2d · nothing left" (teal) or lists what's left (amber).
+The header says "N asleep · Close M…"; that link closes only the M with
+nothing left, re-checked at the click. Any asleep card's menu has "Close
+session…", naming what's left. Closing types `/exit` under Restart's rules
+(your turn, empty box, checked at the click), waits for the shell like Restart,
+then closes the tab through iTerm2 (not forced). `/exit` lets Claude Code end
+the session properly, so fwdbuilder sees it end.
+
 ## Reopen my sessions (D-036 in fwdbuilder; Martin, 2026-12-02)
 
 Moved later (D-036, 2026-12-02): with macOS's "Close windows when quitting

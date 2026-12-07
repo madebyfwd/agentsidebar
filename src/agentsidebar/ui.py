@@ -3,7 +3,7 @@
 # say "your turn" (a filled dot until you look), like fwdbuilder; 2026-12-03: a struck-through
 # RC turns on Remote Control; the bottom line keeps its buttons between redraws;
 # 2026-12-07: says to update the fwdbuilder plugin first when a restart wouldn't; session
-# size, model and Compact on Claude Code cards.
+# size, model and Compact on Claude Code cards; asleep sessions and closing them.
 """HTML UI template for the Toolbelt WebView."""
 
 from __future__ import annotations
@@ -306,6 +306,14 @@ AGENT_MONITOR_HTML = """<!DOCTYPE html>
     color: #8a8a8a; border-color: #4a4a4a; background: transparent; cursor: default;
   }
   .fwd-after { color: #8a8a8a; white-space: nowrap; }
+  .sleep { display: flex; flex-wrap: wrap; align-items: center; column-gap: 5px;
+    margin-top: 3px; font-size: 11px; color: #9d9d9d; }
+  .sleep-clean { color: #4ec9b0; }
+  .sleep-folder { color: #8a8a8a; min-width: 0; overflow: hidden; text-overflow: ellipsis;
+    white-space: nowrap; }
+  .sleep-left { color: #d7ba7d; min-width: 0; overflow: hidden; text-overflow: ellipsis;
+    white-space: nowrap; }
+  .asleep-close { font-size: 10px; }
   .agent-type.codex { background: #1a3a5c; color: #61afef; }
   .agent-type.cursor { background: #2a2a4a; color: #b4b4f0; }
   .agent-type.devin { background: #3a2a4a; color: #d4a4e8; }
@@ -472,7 +480,10 @@ AGENT_MONITOR_HTML = """<!DOCTYPE html>
 </head>
 <body>
   <div class="header">
-    <span class="title">Agent Sidebar <span id="big-sessions" class="big-sessions"></span></span>
+    <span class="title">Agent Sidebar <span id="big-sessions" class="big-sessions"></span><span
+      id="asleep-sessions" class="big-sessions"></span><button type="button" id="asleep-close"
+      class="fwd-link asleep-close" title="Close the asleep sessions with nothing left"
+      hidden></button></span>
     <span>
       <button class="refresh-btn" id="collapse-groups" title="Collapse all custom groups"
               aria-label="Collapse all custom groups" onclick="collapseAllGroups()">&#8648;</button>
@@ -1004,6 +1015,14 @@ AGENT_MONITOR_HTML = """<!DOCTYPE html>
           ? ['Restart session', () => restartSessions([session], x, y)]
           : ['Restart session (only on your turn)', () => {}, {disabled: true}]);
       }
+      if (session?.asleep) {
+        items.push(['Close session…', () => closeSessionsMenu([session], x, y, false)]);
+        items.push([`Asleep ${sleptFor(session.asleep.hours)} · ` +
+          (session.asleep.left.join(' · ') || 'nothing left'), () => {}, {disabled: true}]);
+        for (const pending of session.asleep.folder || []) {
+          items.push([pending, () => {}, {disabled: true}]);
+        }
+      }
       const info = session?.agent_type === 'claude' ? sizeInfo(session) : '';
       if (info) {
         items.push(yourTurn(session)
@@ -1389,6 +1408,7 @@ AGENT_MONITOR_HTML = """<!DOCTYPE html>
         }
         allSessions = sessions;
         showBigSessions(sessions);
+        showAsleep(sessions);
         if (fwdState && fwdState.state === 'connected') renderFwdbuilder(fwdState);
         for (const id of selectedSessions) {
           if (!sessions.some(row => row.id === id)) selectedSessions.delete(id);
@@ -1676,6 +1696,72 @@ AGENT_MONITOR_HTML = """<!DOCTYPE html>
         ? 'Sessions over the compact size: every reply sends all of it again' : '';
     }
 
+    // Asleep: waiting for you longer than asleepHours (default a day), and what's left.
+    const MOON = '<svg width="11" height="11" viewBox="0 0 12 12" fill="none" ' +
+      'stroke="#9d9d9d" stroke-width="1.3" aria-hidden="true">' +
+      '<path d="M9.5 7.5A4 4 0 0 1 4.5 2.5a4 4 0 1 0 5 5z"/></svg>';
+    const sleptFor = hours => hours >= 24 ? `${Math.floor(hours / 24)}d` : `${hours}h`;
+    function asleepLine(s) {
+      if (!s.asleep) return '';
+      const left = s.asleep.left.length
+        ? `<span class="sleep-left">· ${esc(s.asleep.left.join(' · '))}</span>`
+        : '<span class="sleep-clean">· nothing left</span>';
+      // Pending in the folder, made by another session or by hand: shown, never blocking.
+      const folder = (s.asleep.folder || []).length
+        ? `<span class="sleep-folder">· ${esc(s.asleep.folder.join(' · '))}</span>` : '';
+      return `<div class="sleep" title="Waiting for you for ${sleptFor(s.asleep.hours)}">` +
+        `${MOON}<span>asleep ${sleptFor(s.asleep.hours)}</span>${left}${folder}</div>`;
+    }
+    const tabName = s => s.fwd?.name || s.label || s.repo || 'Session';
+    function closeSessionsMenu(sessions, x, y, onlyNothingLeft) {
+      const count = `${sessions.length} session${sessions.length === 1 ? '' : 's'}`;
+      const names = sessions.map(s => `• ${tabName(s)}`).join('\\n');
+      const left = sessions.length === 1 && sessions[0].asleep?.left.length
+        ? `Left in it: ${sessions[0].asleep.left.join(', ')}.`
+        : `Nothing is left in ${sessions.length === 1 ? 'it' : 'them'}.`;
+      const folder = sessions.length === 1 && sessions[0].asleep?.folder?.length
+        ? ` Not from this session, so closing leaves them as they are: ` +
+          `${sessions[0].asleep.folder.join(', ')}.` : '';
+      const message = `Close ${sessions.length === 1 ? 'this session' : `these ${count}`}? ` +
+        `${left}${folder}\\n${names}\\n\\nEach can come back with claude --resume.`;
+      openMenu([
+        ['Cancel', () => {}],
+        [`Close ${count}`, () => closeSessions(sessions, onlyNothingLeft)],
+      ], x, y, message);
+    }
+    async function closeSessions(sessions, onlyNothingLeft) {
+      const status = document.getElementById('group-status');
+      status.textContent = sessions.length === 1 ? 'Closing…' : `Closing ${sessions.length}…`;
+      try {
+        const result = await panelRequest('/api/close-sessions', true, {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({sessions: sessions.map(s => s.id), onlyNothingLeft}),
+        }, 60000 * sessions.length);
+        const failed = result.data.results.filter(r => !r.ok);
+        const name = id => tabName(sessions.find(s => s.id === id) || {});
+        status.textContent = failed.map(r => sessions.length === 1
+          ? `Not closed: ${r.message}` : `${name(r.session)}: ${r.message}`).join('\\n');
+      } catch (error) {
+        status.textContent = 'Could not confirm the close. Check the tabs.';
+      }
+      await loadSessions();
+    }
+    function showAsleep(sessions) {
+      const sleeping = sessions.filter(s => s.asleep);
+      const clean = sleeping.filter(s => !s.asleep.left.length);
+      document.getElementById('asleep-sessions').textContent = sleeping.length
+        ? `${sleeping.length} asleep${clean.length ? ' · ' : ''}` : '';
+      const link = document.getElementById('asleep-close');
+      link.hidden = !clean.length;
+      link.textContent = clean.length ? `Close ${clean.length}…` : '';
+    }
+    document.getElementById('asleep-close').addEventListener('click', (e) => {
+      e.stopPropagation();
+      const clean = allSessions.filter(s => s.asleep && !s.asleep.left.length);
+      if (clean.length) closeSessionsMenu(clean, e.clientX, e.clientY, true);
+    });
+
     function renderCard(s) {
       const meta = stateMeta(s.agent_state);
       const model = s.agent_type === 'claude' ? s.size?.model : null;
@@ -1766,6 +1852,7 @@ AGENT_MONITOR_HTML = """<!DOCTYPE html>
         </div>
         ${nameLine}
         ${fwdLines}
+        ${asleepLine(s)}
         ${branchLine}
       </div>`;
     }

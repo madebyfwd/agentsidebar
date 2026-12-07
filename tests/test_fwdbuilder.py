@@ -1158,3 +1158,117 @@ async def test_compact_route_only_from_the_panel() -> None:
     )
     with pytest.raises(web.HTTPForbidden):
         await server._handle_compact(request)
+
+
+def test_asleep_marks_only_long_waits_and_says_what_is_left(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from agentsidebar import asleep
+
+    server = server_module.AgentMonitorServer(connection=None)  # type: ignore[arg-type]
+    monkeypatch.setattr(asleep, "wall_clock", lambda: 1_000_000.0)
+    day = 24 * 3600
+    server._asleep = {
+        "a": {
+            "since": 1_000_000.0 - 2 * day,
+            "uncommitted": 0,
+            "unpushed": 0,
+            "running": 0,
+            "unpushedElsewhere": 0,
+        },
+        "b": {"since": 1_000_000.0 - day - 60, "uncommitted": 0, "unpushed": 2, "running": 0},
+        "c": {"since": 1_000_000.0 - 3600, "uncommitted": 0, "unpushed": 0, "running": 0},
+        "d": {"since": 1_000_000.0 - 2 * day, "uncommitted": 0, "unpushed": 0, "running": 0},
+    }
+    rows: list[Any] = [
+        {"id": "a", "agent_type": "claude"},
+        {"id": "b", "agent_type": "claude", "fwd": {"status": "idle", "remote": "on"}},
+        {"id": "c", "agent_type": "claude"},
+        {"id": "d", "agent_type": "claude", "fwd": {"status": "waiting", "remote": "off"}},
+    ]
+    server._apply_asleep(rows)
+    assert rows[0]["asleep"] == {"hours": 48, "left": [], "folder": []}
+    assert rows[1]["asleep"] == {
+        "hours": 24,
+        "left": ["2 commits not pushed", "Remote Control on"],
+        "folder": [],
+    }
+    assert "asleep" not in rows[2], "an hour isn't asleep"
+    assert "asleep" not in rows[3], "needs OK is never asleep"
+
+
+async def test_close_checks_before_typing_anything(
+    sessions_fake: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from agentsidebar import asleep, restart
+
+    border = "─" * 40
+    sessions_fake.sessions = [session(status="idle", remote="off")]
+    connection, _, _ = connected(sessions_fake, tmp_path)
+    await connection.refresh()
+    server = server_module.AgentMonitorServer(connection=None, fwdbuilder=connection)  # type: ignore[arg-type]
+
+    class Pane:
+        def __init__(self) -> None:
+            self.typed: list[str] = []
+
+        async def async_send_text(self, text: str) -> None:
+            self.typed.append(text)
+
+    pane = Pane()
+    server._sessions_by_id = {PANE: pane}  # type: ignore[dict-item]
+    server._scan_cache = (1.0, [{"id": PANE, "agent_type": "claude", "agent_pid": 42}])  # type: ignore[list-item]
+    left = {"since": 1.0, "uncommitted": 0, "unpushed": 3, "running": 0}
+    waiting: dict[str, Any] = {"info": left}
+    monkeypatch.setattr(asleep, "check", lambda *args, **kwargs: waiting["info"])
+    monkeypatch.setattr(asleep, "process_table", lambda: [])
+
+    async def screen_text(_session: Any) -> str:
+        return "\n".join(["Earlier", border, f"{restart.PROMPT_MARK} half-typed", border])
+
+    monkeypatch.setattr(server, "_composer_screen_text", screen_text)
+
+    result = await server._close_one(PANE, only_nothing_left=True)
+    assert result["message"] == "Not closed, it has 3 commits not pushed."
+    waiting["info"] = None
+    assert "isn't waiting for you" in (await server._close_one(PANE, False))["message"]
+    waiting["info"] = {**left, "unpushed": 0}
+    assert "message box isn't empty" in (await server._close_one(PANE, False))["message"]
+    assert pane.typed == [], "nothing is typed when a check fails"
+    await connection.close()
+
+
+async def test_close_route_only_from_the_panel() -> None:
+    from aiohttp.test_utils import make_mocked_request
+
+    server = server_module.AgentMonitorServer(connection=None)  # type: ignore[arg-type]
+    request = make_mocked_request(
+        "POST", "/api/close-sessions", headers={"Origin": "https://evil.example"}
+    )
+    with pytest.raises(web.HTTPForbidden):
+        await server._handle_close_sessions(request)
+
+
+def test_another_sessions_commits_show_greyed_and_dont_block_closing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from agentsidebar import asleep
+
+    server = server_module.AgentMonitorServer(connection=None)  # type: ignore[arg-type]
+    monkeypatch.setattr(asleep, "wall_clock", lambda: 1_000_000.0)
+    server._asleep = {
+        "a": {
+            "since": 1_000_000.0 - 3 * 24 * 3600,
+            "uncommitted": 0,
+            "unpushed": 0,
+            "running": 0,
+            "unpushedElsewhere": 17,
+        }
+    }
+    row: dict[str, Any] = {"id": "a", "agent_type": "claude"}
+    server._apply_asleep([row])  # type: ignore[list-item]
+    assert row["asleep"] == {
+        "hours": 72,
+        "left": [],
+        "folder": ["17 commits not pushed in this folder"],
+    }

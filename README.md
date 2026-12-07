@@ -2,7 +2,8 @@
      added the fwdbuilder sections; now the only README (the Chinese one was dropped);
      new screenshots with made-up sessions; "your turn" wording;
      2026-12-03: turning on Remote Control from a card;
-     2026-12-07: "update the plugin first"; session size, model and Compact. -->
+     2026-12-07: "update the plugin first"; session size, model and Compact; asleep
+     sessions. -->
 
 # agentsidebar
 
@@ -267,6 +268,18 @@ uses uv.
   your Mac (`~/.claude/sessions` and the session's transcript); nothing is
   sent. To change the limits, put `"bigSessionTokens": 150000` and
   `"compactSessionTokens": 250000` in `~/.config/agentsidebar/panel.json`.
+- A Claude Code session that has waited for you for more than a day is
+  **asleep**. Its card says how long, and whether closing it would leave
+  anything behind: **nothing left**, or commits not pushed, files not
+  committed, a command still running (like a dev server), or Remote Control
+  on. When several sessions share a folder, each session's transcript tells
+  which commits and edited files are its own; the rest show in grey as "in
+  this folder" and don't stop it from closing. The header shows "N asleep ·
+  Close M…": the link closes only the ones
+  with nothing left, after you confirm. Close any other asleep session from its
+  right-click menu. The conversation stays on your Mac; `claude --resume`
+  brings it back. Change the limit with `"asleepHours": 24` in
+  `~/.config/agentsidebar/panel.json`.
 - **Close group…** closes the group's terminal sessions after you confirm.
   Choose **Ungroup sessions** to dissolve the group and keep the sessions open.
 - `Cmd`-, `Ctrl`-, or `Shift`-click cards to select several, and `Esc`
@@ -368,6 +381,11 @@ only and at an empty message box:
 
 This one works without fwdbuilder too. While Claude is working, the button is
 greyed out ("after it finishes").
+
+**Closing an asleep session.** After you confirm, it types `/exit` (as Restart
+does, with the same checks first), waits for Claude to quit, then closes the
+tab. "Close M…" in the header also re-checks, at that moment, that nothing is
+left in each session, and skips any that changed.
 
 ## Troubleshooting
 

@@ -2,7 +2,7 @@
 # added Connect to fwdbuilder, its session details, and Restart; fixed lint.
 # 2026-12-03: turn on Remote Control from a card; Restart ignores a suggested message.
 # 2026-12-07: says to update the fwdbuilder plugin when a restart wouldn't; session size,
-# model and Compact on Claude Code cards.
+# model and Compact on Claude Code cards; asleep sessions and closing them.
 """Web server and iTerm2 integration for the agent monitor."""
 
 from __future__ import annotations
@@ -32,7 +32,7 @@ import iterm2.session
 import iterm2.tool
 from aiohttp import web
 
-from agentsidebar import restart, restoration, sizes
+from agentsidebar import asleep, restart, restoration, sizes
 from agentsidebar.detector import detect_agents
 from agentsidebar.fwdbuilder import (
     INSTALLED_PLUGINS,
@@ -178,6 +178,11 @@ class AgentMonitorServer:
         self._sizes: dict[str, dict[str, Any]] = {}
         self._size_limits = (sizes.BIG_TOKENS, sizes.COMPACT_TOKENS)
         self._sizes_task: asyncio.Task[None] | None = None
+        # Sessions waiting for you, and what closing them would leave (checked every 30 s).
+        self._asleep: dict[str, dict[str, Any]] = {}
+        self._asleep_hours = float(asleep.ASLEEP_HOURS)
+        self._asleep_checked = 0.0
+        self._leftover_git: dict[str, tuple[float, dict[str, list[str] | None]]] = {}
         # Section keys in the person's order; empty means fwdbuilder's order.
         self._section_order: list[str] = []
         # The "tabs won't come back" check: read-only, cached briefly.
@@ -215,6 +220,7 @@ class AgentMonitorServer:
         app.router.add_post("/api/restart", self._handle_restart)
         app.router.add_post("/api/remote-control", self._handle_remote_control)
         app.router.add_post("/api/compact", self._handle_compact)
+        app.router.add_post("/api/close-sessions", self._handle_close_sessions)
         app.router.add_post("/api/sections", self._handle_sections)
         app.router.add_get("/api/restoration", self._handle_restoration_state)
         app.router.add_post("/api/restoration", self._handle_restoration_action)
@@ -854,13 +860,54 @@ class AgentMonitorServer:
             found = await asyncio.to_thread(
                 self._transcripts.for_processes, pids, sizes.claude_roots()
             )
-            if found != self._sizes or limits != self._size_limits:
-                self._sizes, self._size_limits = found, limits
+            changed = found != self._sizes or limits != self._size_limits
+            self._sizes, self._size_limits = found, limits
+            hours = asleep.asleep_hours(settings)
+            if time.monotonic() - self._asleep_checked > 30 or hours != self._asleep_hours:
+                self._asleep_checked = time.monotonic()
+                waiting = await asyncio.to_thread(self._check_asleep, pids)
+                changed = changed or waiting != self._asleep or hours != self._asleep_hours
+                self._asleep, self._asleep_hours = waiting, hours
+            if changed:
                 await self._broadcast_sse("sessions-changed")
 
         self._sizes_task = asyncio.create_task(refresh())
         self._detached_tasks.add(self._sizes_task)
         self._sizes_task.add_done_callback(self._detached_done)
+
+    def _check_asleep(self, pids: dict[str, int]) -> dict[str, dict[str, Any]]:
+        table = asleep.process_table()
+        roots = sizes.claude_roots()
+        now = asleep.wall_clock()
+        found = {}
+        for pane, pid in pids.items():
+            info = asleep.check(pid, roots, table, self._leftover_git, now)
+            if info is not None:
+                found[pane] = info
+        self._leftover_git = {k: v for k, v in self._leftover_git.items() if now - v[0] < 600}
+        return found
+
+    def _apply_asleep(self, rows: list[SessionRow]) -> None:
+        """Mark Claude panes that have waited for you longer than asleepHours."""
+        limit = self._asleep_hours * 3600
+        now = asleep.wall_clock()
+        for row in rows:
+            info = self._asleep.get(str(row["id"]))
+            fwd = row.get("fwd")
+            if info is None or row.get("agent_type") != AgentType.CLAUDE.value:
+                continue
+            if fwd is not None and fwd.get("status") != "idle":
+                continue
+            if now - info["since"] < limit:
+                continue
+            left = asleep.leftovers_of(info)
+            if fwd is not None and fwd.get("remote") == "on":
+                left.append("Remote Control on")
+            row["asleep"] = {
+                "hours": int((now - info["since"]) // 3600),
+                "left": left,
+                "folder": asleep.folder_leftovers_of(info),
+            }
 
     def _apply_sizes(self, rows: list[SessionRow]) -> None:
         big, compact = self._size_limits
@@ -1203,6 +1250,93 @@ class AgentMonitorServer:
         finally:
             self._restarting.discard(pane_id)
         return result(True, "Compacting. The size drops when Claude finishes.")
+
+    async def _handle_close_sessions(self, request: web.Request) -> web.Response:
+        """Close Claude Code sessions the person chose: `/exit`, then close the tab."""
+        if request.headers.get("Origin") != self.url.rstrip("/"):
+            raise web.HTTPForbidden(text="Requests must come from Agent Sidebar")
+        if request.content_type != "application/json":
+            raise web.HTTPUnsupportedMediaType()
+        try:
+            data = await request.json()
+        except ValueError as error:
+            raise web.HTTPBadRequest(text="Invalid JSON") from error
+        ids = data.get("sessions") if isinstance(data, dict) else None
+        if not isinstance(ids, list) or not ids or not all(isinstance(i, str) for i in ids):
+            raise web.HTTPBadRequest(text="Expected session ids")
+        only_clean = data.get("onlyNothingLeft") is True
+        results = [await self._close_one(pane, only_clean) for pane in dict.fromkeys(ids)]
+        self._asleep_checked = 0.0
+        self._spawn_detached(self._refresh_sessions(force=True))
+        return web.json_response({"results": results})
+
+    async def _close_one(self, pane_id: str, only_nothing_left: bool) -> dict[str, Any]:
+        """Check at the click; type `/exit` like Restart; once the shell is back, close the tab."""
+
+        def refuse(message: str) -> dict[str, Any]:
+            return {"session": pane_id, "ok": False, "message": message}
+
+        if pane_id in self._restarting or pane_id in self._closing_sessions:
+            return refuse("Busy with this tab already.")
+        row = next((r for r in self._scan_cache[1] if r["id"] == pane_id), None)
+        session = self._sessions_by_id.get(pane_id)
+        if row is None or session is None or row.get("agent_type") != AgentType.CLAUDE.value:
+            return refuse("This tab no longer runs Claude Code.")
+        match = next((s for s in self.fwdbuilder.sessions() if s["pane"] == pane_id.upper()), None)
+        if match is not None and match["status"] != "idle":
+            return refuse("This only works on your turn.")
+        claude_pid = int(row.get("agent_pid") or 0)
+        info = await asyncio.to_thread(
+            asleep.check,
+            claude_pid,
+            sizes.claude_roots(),
+            await asyncio.to_thread(asleep.process_table),
+        )
+        if info is None:
+            return refuse("Claude isn't waiting for you in this tab.")
+        left = asleep.leftovers_of(info)
+        if match is not None and match["remote"] == "on":
+            left.append("Remote Control on")
+        if only_nothing_left and left:
+            return refuse("Not closed, it has " + ", ".join(left) + ".")
+        state = restart.claude_composer(await self._composer_screen_text(session) or "")
+        if state != "ready":
+            return refuse(restart.REFUSALS[state].replace("Restart", "Close"))
+
+        self._restarting.add(pane_id)
+        try:
+            async with iterm2.prompt.PromptMonitor(
+                self.connection, pane_id, modes=[iterm2.prompt.PromptMonitor.Mode.PROMPT]
+            ) as prompts:
+                await session.async_send_text(restart.EXIT_LINE)
+                # Separate Enter, so Claude reads a key press, not pasted text.
+                await asyncio.sleep(0.3)
+                await session.async_send_text("\r")
+                prompt = asyncio.ensure_future(prompts.async_get())
+                try:
+                    outcome = await self._wait_for_shell(session, claude_pid, prompt, pane_id)
+                finally:
+                    prompt.cancel()
+            if outcome == "stayed":
+                return refuse("You chose to stay, so Claude kept running and the tab is open.")
+            if outcome != "back":
+                return refuse("Claude didn't exit in time. The tab is open; check it.")
+            self._closing_sessions.add(pane_id)
+            try:
+                result = await iterm2.rpc.async_close(  # type: ignore[no-untyped-call]
+                    self.connection, sessions=[pane_id], force=False
+                )
+            finally:
+                self._closing_sessions.discard(pane_id)
+            statuses = result.close_response.statuses
+            if not statuses or statuses[0] != iterm2.api_pb2.CloseResponse.OK:
+                return refuse("Claude exited, but iTerm2 didn't close the tab.")
+        except Exception as error:
+            print(f"agentsidebar: close failed ({type(error).__name__})")
+            return refuse("iTerm2 didn't accept it; check the tab.")
+        finally:
+            self._restarting.discard(pane_id)
+        return {"session": pane_id, "ok": True, "message": "Closed."}
 
     async def _remote_control_one(self, pane_id: str) -> dict[str, Any]:
         """Check at the moment of the click, type `/remote-control`, then read the answer."""
@@ -1582,6 +1716,7 @@ class AgentMonitorServer:
         copies = [s.copy() for s in raw]
         waiting = self._apply_fwdbuilder(copies)
         self._apply_sizes(copies)
+        self._apply_asleep(copies)
         sessions = self._session_state.apply(copies, fresh=fresh, observed_at=timestamp)
         for row in sessions:
             # Shown as "needs OK"; the tracker saw it as running, so it never marks done.

@@ -1,5 +1,5 @@
 # Changed for agentsidebar (madebyfwd), 2026-12-02: renamed from iterm-agents to agentsidebar;
-# added fwdbuilder's details to SessionRow; 2026-12-07: session size.
+# added fwdbuilder's details to SessionRow; 2026-12-07: session size, asleep.
 """Shared agent, process, Git, and session payload types.
 
 This module has no OS or iTerm2 dependencies so signal parsers and display
@@ -105,3 +105,5 @@ class SessionRow(_SessionMetadata, total=False):
     section: dict[str, Any]
     # A Claude Code pane's context size, model and replies, from its transcript.
     size: dict[str, Any]
+    # Waiting for you longer than asleepHours: hours, and what closing would leave.
+    asleep: dict[str, Any]

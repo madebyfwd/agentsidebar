@@ -916,6 +916,18 @@ assert.ok(both.includes('Restart to update') && both.includes('</svg></button>')
 assert.ok(!card3({id: 'p12', agent_type: 'codex', agent_state: 'idle', path: '/p',
   size: {context: 316000, model: 'opus', replies: 1, level: 'compact'}}).includes('ctx'),
   'only Claude cards');
+// Asleep: how long, and whether anything is left.
+const sleeper = (hours, left) => card3({id: 'p13', agent_type: 'claude', agent_state: 'idle',
+  path: '/p', asleep: {hours, left}});
+assert.match(sleeper(50, []), /asleep 2d<\/span><span class="sleep-clean">· nothing left/);
+assert.match(sleeper(30, ['2 commits not pushed', 'Remote Control on']),
+  /asleep 1d<\/span><span class="sleep-left">· 2 commits not pushed · Remote Control on/);
+assert.match(sleeper(6, []), /asleep 6h/);
+assert.match(card3({id: 'p15', agent_type: 'claude', agent_state: 'idle', path: '/p',
+  asleep: {hours: 72, left: [], folder: ['17 commits not pushed in this folder']}}),
+  /nothing left<\/span><span class="sleep-folder">· 17 commits not pushed in this folder/);
+assert.ok(!card3({id: 'p14', agent_type: 'claude', agent_state: 'idle', path: '/p'})
+  .includes('class="sleep"'), 'awake cards have no line');
 // Remote Control off: a struck-through RC that turns it on, clickable only on your turn.
 assert.match(card3({id: 'p6', agent_type: 'claude', agent_state: 'idle', path: '/p', fwd: fwdIdle}),
   /class="fwd-rc-off" data-rc-on="p6"\s+aria-disabled="false"/);
