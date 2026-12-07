@@ -191,6 +191,14 @@ Learned on first real use (2026-12-02):
   in that same folder.
 - The outdated mark is a "↻ Restart to update" button, and every notice can be
   dismissed.
+- Restarting doesn't help when the plugin on this Mac wasn't updated yet
+  (Martin, 2026-12-07, option "replace the button"). The sidebar compares the
+  session's `pluginVersion` with the user-scope `fwdbuilder@fwdbuilder` version
+  in `~/.claude/plugins/installed_plugins.json` (read locally, never sent).
+  When the Mac has nothing newer, the card says "update the plugin first", the
+  session leaves "Restart N sessions for the update", and the bottom line shows
+  fwdbuilder's two update commands with Copy buttons. The Restart buttons come
+  back once the file shows a newer version.
 - With tasks running in the background, `/exit` asks what to do with them.
   Restart never answers: it says to answer in the tab and waits up to 2
   minutes; "Stay" ends the restart (Martin, 2026-12-02).

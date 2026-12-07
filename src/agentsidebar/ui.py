@@ -1,7 +1,8 @@
 # Changed for agentsidebar (madebyfwd), 2026-12-02: renamed from iterm-agents to agentsidebar;
 # added Connect to fwdbuilder, its session details, and Restart; fixed lint; waiting cards
 # say "your turn" (a filled dot until you look), like fwdbuilder; 2026-12-03: a struck-through
-# RC turns on Remote Control; the bottom line keeps its buttons between redraws.
+# RC turns on Remote Control; the bottom line keeps its buttons between redraws;
+# 2026-12-07: says to update the fwdbuilder plugin first when a restart wouldn't.
 """HTML UI template for the Toolbelt WebView."""
 
 from __future__ import annotations
@@ -407,6 +408,20 @@ AGENT_MONITOR_HTML = """<!DOCTYPE html>
     padding: 1px 6px; font-size: 10px; font-weight: 600; flex: none; cursor: pointer;
   }
   .fwd-update:hover { background: #e8cc8f; }
+  .fwd-update-first { color: #d7ba7d; font-size: 10px; flex: none; cursor: help; }
+  .fwd-update-box {
+    flex-basis: 100%; display: flex; flex-direction: column; gap: 3px; color: #d7ba7d;
+  }
+  .fwd-command { display: flex; align-items: center; gap: 6px; }
+  .fwd-command code {
+    flex: 1; min-width: 0; overflow-wrap: anywhere; color: #d4d4d4;
+    font: 10px ui-monospace, Menlo, monospace;
+  }
+  .fwd-copy {
+    flex: none; border: 1px solid #454545; border-radius: 3px; background: transparent;
+    color: #d4d4d4; font-size: 10px; padding: 0 5px; cursor: pointer;
+  }
+  .fwd-copy:hover { background: #3c3c3c; }
   .ctx-item:disabled { color: #6b6b6b; cursor: default; }
   [data-open-url]:hover { text-decoration: underline; }
   .fwd-elsewhere { flex-basis: 100%; }
@@ -1581,11 +1596,17 @@ AGENT_MONITOR_HTML = """<!DOCTYPE html>
         const link = url ? ` data-open-url="${escAttr(url)}"` : '';
         return `<span class="${cls}"${link} title="${escAttr(title || text)}">${esc(text)}</span>`;
       };
-      const outdated = fwd && fwd.pluginOutdated && fwd.status === 'idle' && fwd.claudeSessionId;
+      const updateFirst = fwd && fwd.pluginOutdated && fwd.updatePluginFirst;
+      const outdated = fwd && fwd.pluginOutdated && !updateFirst && fwd.status === 'idle' &&
+        fwd.claudeSessionId;
       const fwdLines = !fwd ? '' : [
         fwd.workingOn ? `<div class="fwd-working">${esc(fwd.workingOn)}</div>` : '',
-        fwd.item || fwd.remote === 'on' || fwd.remote === 'off' || outdated
+        fwd.item || fwd.remote === 'on' || fwd.remote === 'off' || outdated || updateFirst
           ? `<div class="fwd-row">
+               ${updateFirst
+                 ? `<span class="fwd-update-first" title="${escAttr(UPDATE_FIRST_TITLE)}"
+                      >update the plugin first</span>`
+                 : ''}
                ${outdated
                  ? `<button type="button" class="fwd-update" data-restart="${escAttr(s.id)}"
                       title="Restart to update (started with an older fwdbuilder plugin)"
@@ -1738,8 +1759,10 @@ AGENT_MONITOR_HTML = """<!DOCTYPE html>
       const line = document.getElementById('fwdbuilder');
       // Redraw only when what the line shows changes: the session list updates
       // often, and a button swapped between press and release loses the click.
+      const connected = state?.state === 'connected';
       const drawn = JSON.stringify([state, elsewhereOpen,
-        state?.state === 'connected' ? outdatedSessions().map(s => s.id) : []]);
+        connected ? outdatedSessions().map(s => s.id) : [],
+        connected ? updateFirstSessions().length : 0]);
       if (drawn === fwdDrawn) return;
       fwdDrawn = drawn;
       line.replaceChildren();
@@ -1781,6 +1804,38 @@ AGENT_MONITOR_HTML = """<!DOCTYPE html>
             restartSessions(outdated, e.clientX, e.clientY, true);
           });
           line.appendChild(all);
+        }
+        const updateFirst = updateFirstSessions().length;
+        if (updateFirst) {
+          const box = document.createElement('div');
+          box.className = 'fwd-update-box';
+          const plural = updateFirst === 1 ? ' runs' : 's run';
+          const intro = document.createElement('div');
+          intro.textContent = `${updateFirst} session${plural} an old fwdbuilder plugin. ` +
+            'Update the plugin first; restarting won\u2019t help yet. In a terminal:';
+          box.appendChild(intro);
+          for (const command of PLUGIN_UPDATE_COMMANDS) {
+            const row = document.createElement('div');
+            row.className = 'fwd-command';
+            const code = document.createElement('code');
+            code.textContent = command;
+            const copy = document.createElement('button');
+            copy.type = 'button';
+            copy.className = 'fwd-copy';
+            copy.textContent = 'Copy';
+            copy.title = 'Copy this command';
+            copy.addEventListener('click', (e) => {
+              e.stopPropagation();
+              copyText(command, copy);
+            });
+            row.appendChild(code);
+            row.appendChild(copy);
+            box.appendChild(row);
+          }
+          const after = document.createElement('div');
+          after.textContent = 'Then each card offers Restart to update.';
+          box.appendChild(after);
+          line.appendChild(box);
         }
         renderElsewhere(line, state.elsewhere || []);
       } else if (state.state === 'disconnected') {
@@ -1937,8 +1992,37 @@ AGENT_MONITOR_HTML = """<!DOCTYPE html>
 
     // Restart (docs/connect-design.md): the only time the sidebar types into a terminal.
     function outdatedSessions() {
-      return allSessions.filter(s =>
-        s.fwd && s.fwd.pluginOutdated && s.fwd.status === 'idle' && s.fwd.claudeSessionId);
+      return allSessions.filter(s => s.fwd && s.fwd.pluginOutdated && !s.fwd.updatePluginFirst &&
+        s.fwd.status === 'idle' && s.fwd.claudeSessionId);
+    }
+
+    // Sessions that already run the plugin this Mac has: a restart wouldn't update them.
+    const UPDATE_FIRST_TITLE = 'This session already runs the fwdbuilder plugin installed on ' +
+      'this Mac, so restarting won\u2019t update it. Update the plugin (commands at the bottom ' +
+      'of this panel), then restart.';
+    const PLUGIN_UPDATE_COMMANDS = [
+      'claude plugin marketplace update fwdbuilder',
+      'claude plugin update fwdbuilder@fwdbuilder --scope user',
+    ];
+    function updateFirstSessions() {
+      return allSessions.filter(s => s.fwd && s.fwd.pluginOutdated && s.fwd.updatePluginFirst);
+    }
+
+    async function copyText(value, button) {
+      let copied = false;
+      try {
+        await navigator.clipboard.writeText(value);
+        copied = true;
+      } catch (error) {
+        const area = document.createElement('textarea');
+        area.value = value;
+        document.body.appendChild(area);
+        area.select();
+        try { copied = document.execCommand('copy'); } catch (e) { copied = false; }
+        area.remove();
+      }
+      button.textContent = copied ? 'Copied' : 'Select and copy';
+      setTimeout(() => { button.textContent = 'Copy'; }, 1500);
     }
 
     function restartSessions(sessions, x, y, confirmAll = false) {

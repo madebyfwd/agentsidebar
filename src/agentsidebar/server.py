@@ -1,6 +1,7 @@
 # Changed for agentsidebar (madebyfwd), 2026-12-02: renamed from iterm-agents to agentsidebar;
 # added Connect to fwdbuilder, its session details, and Restart; fixed lint.
 # 2026-12-03: turn on Remote Control from a card; Restart ignores a suggested message.
+# 2026-12-07: says to update the fwdbuilder plugin when a restart wouldn't.
 """Web server and iTerm2 integration for the agent monitor."""
 
 from __future__ import annotations
@@ -32,7 +33,13 @@ from aiohttp import web
 
 from agentsidebar import restart, restoration
 from agentsidebar.detector import detect_agents
-from agentsidebar.fwdbuilder import FwdbuilderConnection, normalize_remote
+from agentsidebar.fwdbuilder import (
+    INSTALLED_PLUGINS,
+    FwdbuilderConnection,
+    installed_plugin_version,
+    normalize_remote,
+    restart_wont_update,
+)
 from agentsidebar.git_info import get_git_info
 from agentsidebar.models import AgentInfo, AgentState, AgentType, GitInfo, SessionGroup, SessionRow
 from agentsidebar.recovery import register_panel
@@ -163,6 +170,8 @@ class AgentMonitorServer:
         # Remote Control this sidebar just turned on, until fwdbuilder reports something
         # newer for that session: pane id -> (fwdbuilder's statusAt then, claude.ai link).
         self._remote_on: dict[str, tuple[str, str]] = {}
+        # The fwdbuilder plugin installed on this Mac, read again when its file changes.
+        self._installed_plugin: tuple[float, str | None] = (-1.0, None)
         # Section keys in the person's order; empty means fwdbuilder's order.
         self._section_order: list[str] = []
         # The "tabs won't come back" check: read-only, cached briefly.
@@ -783,6 +792,7 @@ class AgentMonitorServer:
         pane while its data is stale, keep the sidebar's own detection.
         """
         by_pane = {s["pane"]: s for s in self.fwdbuilder.sessions() if s["pane"]}
+        installed = self._installed_plugin_version()
         waiting: set[str] = set()
         for row in rows:
             session = by_pane.get(str(row["id"]).upper())
@@ -808,6 +818,7 @@ class AgentMonitorServer:
                     "claudeSessionId",
                 )
             }
+            row["fwd"]["updatePluginFirst"] = restart_wont_update(session, installed)
             # fwdbuilder only rechecks Remote Control on the session's next turn.
             turned_on = self._remote_on.get(row["id"])
             if turned_on and (session["remote"] == "on" or session["statusAt"] != turned_on[0]):
@@ -816,6 +827,17 @@ class AgentMonitorServer:
                 row["fwd"]["remote"] = "on"
                 row["fwd"]["remoteUrl"] = turned_on[1] or None
         return waiting
+
+    def _installed_plugin_version(self) -> str | None:
+        path = INSTALLED_PLUGINS
+        try:
+            mtime = path.stat().st_mtime
+            if mtime != self._installed_plugin[0]:
+                version = installed_plugin_version(json.loads(path.read_text()))
+                self._installed_plugin = (mtime, version)
+        except (OSError, ValueError):
+            self._installed_plugin = (-1.0, None)
+        return self._installed_plugin[1]
 
     def _app_for_row(self, row: SessionRow, apps: dict[str, dict[str, Any]]) -> str | None:
         """The fwdbuilder app a pane belongs to (docs/fwdbuilder-api.md, matching)."""

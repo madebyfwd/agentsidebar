@@ -6,6 +6,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
+import os
 import stat
 from pathlib import Path
 from types import SimpleNamespace
@@ -15,15 +16,18 @@ import pytest
 from aiohttp import web
 from aiohttp.test_utils import TestServer
 
+import agentsidebar.server as server_module
 from agentsidebar.fwdbuilder import (
     DEFAULT_URL,
     FwdbuilderConnection,
     Stored,
     clean_mac_name,
+    installed_plugin_version,
     load_stored,
     normalize_remote,
     parse_apps,
     parse_sessions,
+    restart_wont_update,
     save_stored,
     server_url,
 )
@@ -92,6 +96,14 @@ class FakeFwdbuilder:
         await self.record(request)
         self.revoked = True
         return web.Response(status=self.delete_status)
+
+
+@pytest.fixture(autouse=True)
+def no_real_plugins(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """Tests never read the plugins installed on this Mac."""
+    path = tmp_path / "installed_plugins.json"
+    monkeypatch.setattr(server_module, "INSTALLED_PLUGINS", path)
+    return path
 
 
 @pytest.fixture
@@ -380,6 +392,42 @@ def test_parse_sessions_keeps_only_well_formed_values() -> None:
     assert second["claudeSessionId"] is None  # never anything that isn't letters, digits, dashes
     assert fourth["remoteUrl"] is None and fourth["item"] is None and fourth["remote"] is None
     assert parse_sessions({"sessions": "nope"}) == [] and parse_sessions(None) == []
+    assert first["pluginVersion"] == "0.11.0"
+    odd = parse_sessions({"sessions": [session(pluginVersion="0.11; rm"), session(id="s5")]})
+    assert odd[0]["pluginVersion"] is None
+
+
+def test_installed_plugin_version_counts_only_the_users_install() -> None:
+    def installs(*entries: dict[str, Any]) -> dict[str, Any]:
+        return {
+            "version": 2,
+            "plugins": {
+                "fwdbuilder@fwdbuilder": list(entries),
+                # An older copy from a local folder: never this plugin's version.
+                "fwdbuilder@fwdbuilder-local": [{"scope": "user", "version": "9.9.9"}],
+            },
+        }
+
+    assert installed_plugin_version(installs({"scope": "user", "version": "0.12.3"})) == "0.12.3"
+    both = installs(
+        {"scope": "local", "version": "0.13.0", "projectPath": "/p"},
+        {"scope": "user", "version": "0.12.10"},
+        {"scope": "user", "version": "0.12.9"},
+    )
+    assert installed_plugin_version(both) == "0.12.10"
+    assert installed_plugin_version(installs({"scope": "user", "version": "latest"})) is None
+    assert installed_plugin_version({"plugins": {}}) is None
+    assert installed_plugin_version("nope") is None
+
+
+def test_restart_wont_update_only_when_the_mac_has_nothing_newer() -> None:
+    old = {"pluginOutdated": True, "pluginVersion": "0.12.2"}
+    assert restart_wont_update(old, "0.12.2")
+    assert restart_wont_update(old, "0.12.1")
+    assert not restart_wont_update(old, "0.12.3"), "the Mac has a newer one: restart helps"
+    assert not restart_wont_update(old, None), "unknown install: keep offering Restart"
+    assert not restart_wont_update({**old, "pluginVersion": None}, "0.12.2")
+    assert not restart_wont_update({**old, "pluginOutdated": False}, "0.12.2")
 
 
 def test_parse_apps() -> None:
@@ -589,6 +637,7 @@ async def test_server_puts_fwdbuilder_status_on_the_right_pane(
     # Shown in Restart's notice: the exact command it will type.
     assert claude["fwd"]["claudeSessionId"] == "0f8b2c1e-1234-4abc-9def-001122334455"
     assert "fwd" not in codex and codex["agent_state"] == "running"
+    assert claude["fwd"]["updatePluginFirst"] is False
 
     elsewhere = server._elsewhere()
     assert [e["name"] for e in elsewhere] == ["In VS Code", "Other Mac"]
@@ -1026,3 +1075,28 @@ async def test_remote_control_route_only_from_the_panel(sessions_fake: Any, tmp_
     with pytest.raises(web.HTTPForbidden):
         await server._handle_remote_control(request)
     await connection.close()
+
+
+def test_update_the_plugin_first_when_this_mac_has_nothing_newer(
+    no_real_plugins: Path,
+) -> None:
+    server = server_module.AgentMonitorServer(connection=None)  # type: ignore[arg-type]
+    outdated = parse_sessions({"sessions": [session(pluginOutdated=True, pluginVersion="0.12.2")]})
+    server.fwdbuilder.sessions = lambda: outdated  # type: ignore[method-assign]
+
+    def card() -> Any:
+        row = {"id": PANE, "agent_type": "claude", "agent_state": "idle"}
+        server._apply_fwdbuilder([row])  # type: ignore[list-item]
+        return row["fwd"]["updatePluginFirst"]
+
+    assert card() is False, "no plugin file: keep offering Restart"
+    no_real_plugins.write_text(
+        json.dumps({"plugins": {"fwdbuilder@fwdbuilder": [{"scope": "user", "version": "0.12.2"}]}})
+    )
+    assert card() is True
+    # After `claude plugin update`, the file changes and Restart comes back.
+    no_real_plugins.write_text(
+        json.dumps({"plugins": {"fwdbuilder@fwdbuilder": [{"scope": "user", "version": "0.12.3"}]}})
+    )
+    os.utime(no_real_plugins, (1, 1))
+    assert card() is False

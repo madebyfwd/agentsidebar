@@ -37,6 +37,9 @@ Changes in agentsidebar (madebyfwd):
 - 2026-12-03: Restart and Remote Control ignore Claude Code's dimmed
   suggested message; the "Restart sessions for the update" button keeps
   working while sessions update.
+- 2026-12-07: When the fwdbuilder plugin on this Mac is no newer than what a
+  session runs, the panel says to update the plugin first instead of offering
+  a restart that wouldn't help.
 
 Each file changed in agentsidebar carries a note at its top saying so, with
 the date of the change, as section 2(a) of the GPL asks.

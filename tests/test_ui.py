@@ -788,6 +788,18 @@ const before = line().children[0];
 render({...base, state: 'connected', spaceName: 'madebyfwd', unreachable: true});
 assert.equal(line().children[0], before, 'an unchanged line keeps its buttons, so clicks land');
 
+vm.runInContext(`allSessions = [{id: 'p1', fwd: {pluginOutdated: true, updatePluginFirst: true,
+  status: 'idle', claudeSessionId: 'a-1'}}]`, context);
+render({...base, state: 'connected', spaceName: 'madebyfwd'});
+assert.ok(!line().text.includes('Restart 1'), 'no restart-all when it would not update');
+const box = line().children.find(c => c.className === 'fwd-update-box');
+assert.match(box.children[0].textContent,
+  /^1 session runs an old fwdbuilder plugin\. Update the plugin first/);
+assert.equal(box.children[2].children[0].textContent,
+  'claude plugin update fwdbuilder@fwdbuilder --scope user');
+assert.equal(box.children[2].children[1].textContent, 'Copy');
+vm.runInContext(`allSessions = []`, context);
+
 render({...base, state: 'disconnected'});
 assert.equal(line().text, 'Disconnected from fwdbuilder · Connect again');
 
@@ -877,6 +889,11 @@ assert.ok(!card3({id: 'p4', agent_type: 'claude', agent_state: 'running', path: 
   fwd: {...fwdIdle, status: 'running'}}).includes('fwd-update'), 'no update mark while running');
 assert.ok(!card3({id: 'p5', agent_type: 'claude', agent_state: 'idle', path: '/p',
   fwd: {...fwdIdle, pluginOutdated: false}}).includes('fwd-update'), 'only outdated sessions');
+// Already on the plugin this Mac has: no Restart, say to update the plugin first.
+const stale = card3({id: 'p9', agent_type: 'claude', agent_state: 'idle', path: '/p',
+  fwd: {...fwdIdle, updatePluginFirst: true}});
+assert.ok(!stale.includes('fwd-update"'), 'no Restart when it would not update');
+assert.match(stale, /class="fwd-update-first"[^>]*>update the plugin first</);
 // Remote Control off: a struck-through RC that turns it on, clickable only on your turn.
 assert.match(card3({id: 'p6', agent_type: 'claude', agent_state: 'idle', path: '/p', fwd: fwdIdle}),
   /class="fwd-rc-off" data-rc-on="p6"\s+aria-disabled="false"/);

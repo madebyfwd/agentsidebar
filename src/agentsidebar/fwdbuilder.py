@@ -1,4 +1,5 @@
 # Added for agentsidebar (madebyfwd), 2026-12-02: optional connection to fwdbuilder.
+# Changed 2026-12-07: tells when the plugin on this Mac needs updating before a restart helps.
 """Optional connection to fwdbuilder (docs/connect-design.md, docs/fwdbuilder-api.md).
 
 Only this module talks to fwdbuilder. While connecting it sends the Mac's name
@@ -39,6 +40,10 @@ STATUSES = ("running", "waiting", "idle", "ended")
 # The one value from fwdbuilder that Restart may type (D-034): checked again here.
 CLAUDE_SESSION_ID = re.compile(r"[A-Za-z0-9-]{1,64}")
 PANE_ID = re.compile(r"[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}")
+PLUGIN_VERSION = re.compile(r"\d{1,4}(?:\.\d{1,4}){1,3}")
+# Claude Code's list of installed plugins: read on this Mac only, never sent.
+INSTALLED_PLUGINS = Path.home() / ".claude" / "plugins" / "installed_plugins.json"
+PLUGIN_KEY = "fwdbuilder@fwdbuilder"
 
 
 def _text(value: object, limit: int) -> str:
@@ -50,6 +55,44 @@ def _https(value: object) -> str | None:
         return None
     parts = urlsplit(value)
     return value if parts.scheme == "https" and parts.hostname else None
+
+
+def _plugin_version(value: object) -> str | None:
+    return value if isinstance(value, str) and PLUGIN_VERSION.fullmatch(value) else None
+
+
+def _version_key(version: str) -> tuple[int, ...]:
+    return tuple(int(part) for part in version.split("."))
+
+
+def installed_plugin_version(data: object) -> str | None:
+    """The newest fwdbuilder plugin Claude Code has installed for this user.
+
+    `data` is Claude Code's installed_plugins.json. Installs for a single
+    folder (scope "local" or "project") don't count: a restart elsewhere
+    wouldn't pick them up.
+    """
+    plugins = data.get("plugins") if isinstance(data, dict) else None
+    entries = plugins.get(PLUGIN_KEY) if isinstance(plugins, dict) else None
+    versions = [
+        version
+        for entry in (entries if isinstance(entries, list) else [])
+        if isinstance(entry, dict) and entry.get("scope", "user") == "user"
+        if (version := _plugin_version(entry.get("version")))
+    ]
+    return max(versions, key=_version_key, default=None)
+
+
+def restart_wont_update(session: dict[str, Any], installed: str | None) -> bool:
+    """An outdated session already runs the plugin this Mac has: restarting
+    would start it on the same version, so the plugin needs updating first."""
+    running = session.get("pluginVersion")
+    return bool(
+        session.get("pluginOutdated")
+        and running
+        and installed
+        and _version_key(installed) <= _version_key(running)
+    )
 
 
 def parse_sessions(data: object) -> list[dict[str, Any]]:
@@ -83,6 +126,7 @@ def parse_sessions(data: object) -> list[dict[str, Any]]:
                 if isinstance(claude, str) and CLAUDE_SESSION_ID.fullmatch(claude)
                 else None,
                 "pluginOutdated": raw.get("pluginOutdated") is True,
+                "pluginVersion": _plugin_version(raw.get("pluginVersion")),
             }
         )
     return sessions

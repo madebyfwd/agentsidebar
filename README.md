@@ -1,7 +1,8 @@
 <!-- Changed for agentsidebar (madebyfwd), 2026-12-02: renamed from iterm-agents to agentsidebar;
      added the fwdbuilder sections; now the only README (the Chinese one was dropped);
      new screenshots with made-up sessions; "your turn" wording;
-     2026-12-03: turning on Remote Control from a card. -->
+     2026-12-03: turning on Remote Control from a card;
+     2026-12-07: "update the plugin first". -->
 
 # agentsidebar
 
@@ -310,6 +311,13 @@ sessions for the update**. It then types exactly two lines into that tab:
 /exit
 claude --resume <the session's id>
 ```
+
+A restart only picks up a newer fwdbuilder plugin if this Mac has one. When
+a session already runs the plugin installed here, its card says **update the
+plugin first** instead, and the bottom of the panel shows the two update
+commands with Copy buttons. The sidebar learns the installed version from
+Claude Code's `~/.claude/plugins/installed_plugins.json`, read on your Mac
+only.
 
 Before typing, it checks the tab at that moment: Claude Code must be waiting
 at an empty message box. If it's working, a question is open, or you've
