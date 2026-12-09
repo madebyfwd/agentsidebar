@@ -1,5 +1,6 @@
 # Added for agentsidebar (madebyfwd), 2026-12-02: optional connection to fwdbuilder.
 # Changed 2026-12-07: tells when the plugin on this Mac needs updating before a restart helps.
+# Changed 2026-12-08: tells when a session already restarted onto the plugin this Mac has.
 """Optional connection to fwdbuilder (docs/connect-design.md, docs/fwdbuilder-api.md).
 
 Only this module talks to fwdbuilder. While connecting it sends the Mac's name
@@ -81,6 +82,45 @@ def installed_plugin_version(data: object) -> str | None:
         if (version := _plugin_version(entry.get("version")))
     ]
     return max(versions, key=_version_key, default=None)
+
+
+def installed_plugin_at(data: object, version: str | None) -> float | None:
+    """When the user install of `version` was last updated, in epoch seconds."""
+    plugins = data.get("plugins") if isinstance(data, dict) else None
+    entries = plugins.get(PLUGIN_KEY) if isinstance(plugins, dict) else None
+    times = []
+    for entry in entries if isinstance(entries, list) else []:
+        if not isinstance(entry, dict) or entry.get("scope", "user") != "user":
+            continue
+        if version is None or entry.get("version") != version:
+            continue
+        stamp = entry.get("lastUpdated") or entry.get("installedAt")
+        if isinstance(stamp, str) and len(stamp) <= 40:
+            try:
+                times.append(datetime.fromisoformat(stamp.replace("Z", "+00:00")).timestamp())
+            except ValueError:
+                continue
+    return max(times, default=None)
+
+
+def already_updated(
+    session: dict[str, Any],
+    installed: str | None,
+    installed_at: float | None,
+    started_at: float | None,
+) -> bool:
+    """fwdbuilder still says "old plugin", but Claude in this tab started after
+    this Mac's plugin was updated, so it already runs the new one. fwdbuilder
+    hears so on the session's next report (a missed report after a restart)."""
+    running = session.get("pluginVersion")
+    return bool(
+        session.get("pluginOutdated")
+        and installed
+        and installed_at is not None
+        and started_at is not None
+        and started_at >= installed_at
+        and (not running or _version_key(installed) > _version_key(running))
+    )
 
 
 def restart_wont_update(session: dict[str, Any], installed: str | None) -> bool:

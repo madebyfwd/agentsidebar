@@ -1,4 +1,5 @@
 # Added for agentsidebar (madebyfwd), 2026-12-07: session size and model on Claude Code cards.
+# Changed 2026-12-08: when a Claude Code process started.
 """How big each Claude Code conversation is, and which model it uses.
 
 Read from Claude Code's own files on this Mac, never sent anywhere:
@@ -54,6 +55,20 @@ def running_session(pid: int, roots: list[Path]) -> tuple[str, str] | None:
             and cwd.startswith("/")
         ):
             return session_id, cwd
+    return None
+
+
+def started_at(pid: int, roots: list[Path]) -> float | None:
+    """When the Claude Code process `pid` started, in epoch seconds."""
+    for root in roots:
+        try:
+            data = json.loads((root / "sessions" / f"{pid}.json").read_text())
+        except (OSError, ValueError):
+            continue
+        if isinstance(data, dict) and data.get("pid") == pid:
+            value = data.get("startedAt")
+            if isinstance(value, int | float) and not isinstance(value, bool) and value > 0:
+                return value / 1000
     return None
 
 

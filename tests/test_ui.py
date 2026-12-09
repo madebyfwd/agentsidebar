@@ -894,6 +894,14 @@ const stale = card3({id: 'p9', agent_type: 'claude', agent_state: 'idle', path: 
   fwd: {...fwdIdle, updatePluginFirst: true}});
 assert.ok(!stale.includes('fwd-update"'), 'no Restart when it would not update');
 assert.match(stale, /class="fwd-update-first"[^>]*>update the plugin first</);
+// Already restarted onto this Mac's plugin: a grey note, no Restart, not in Restart all.
+const caught = card3({id: 'p16', agent_type: 'claude', agent_state: 'idle', path: '/p',
+  fwd: {...fwdIdle, updatedHere: true, updatePluginFirst: false}});
+assert.ok(!caught.includes('fwd-update"'), 'no Restart once restarted');
+assert.match(caught, /class="fwd-updated"[^>]*>updated · fwdbuilder will catch up</);
+vm.runInContext(`allSessions = [{id: 'p16', fwd: ${JSON.stringify(
+  {...fwdIdle, updatedHere: true})}}]`, context);
+assert.equal(vm.runInContext('outdatedSessions().length', context), 0);
 // Size and model, from the transcript on this Mac.
 const sized = (level, context, extra = {}) => card3({id: 'p10', agent_type: 'claude',
   agent_state: 'idle', path: '/p', size: {context, model: 'sonnet', replies: 3, level}, ...extra});

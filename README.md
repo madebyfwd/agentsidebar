@@ -3,7 +3,7 @@
      new screenshots with made-up sessions; "your turn" wording;
      2026-12-03: turning on Remote Control from a card;
      2026-12-07: "update the plugin first"; session size, model and Compact; asleep
-     sessions. -->
+     sessions; 2026-12-08: "updated · fwdbuilder will catch up". -->
 
 # agentsidebar
 
@@ -340,6 +340,12 @@ plugin first** instead, and the bottom of the panel shows the two update
 commands with Copy buttons. The sidebar learns the installed version from
 Claude Code's `~/.claude/plugins/installed_plugins.json`, read on your Mac
 only.
+
+fwdbuilder only learns a session's plugin version when the session reports, so
+it can miss a restart for a while. When Claude in a tab started after the plugin
+on this Mac was updated, the card says **updated · fwdbuilder will catch up**
+instead of offering Restart again. It clears the next time that session sends a
+message.
 
 Before typing, it checks the tab at that moment: Claude Code must be waiting
 at an empty message box. If it's working, a question is open, or you've

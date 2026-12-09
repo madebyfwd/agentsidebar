@@ -47,6 +47,8 @@ Changes in agentsidebar (madebyfwd):
 - 2026-12-07: Sessions waiting for more than a day show as asleep, with what
   closing them would leave (src/agentsidebar/asleep.py, read on this Mac).
   Closing one types `/exit`, then closes the tab, after the person confirms.
+- 2026-12-08: A session that already restarted onto the plugin on this Mac
+  says "updated · fwdbuilder will catch up" instead of offering Restart again.
 
 Each file changed in agentsidebar carries a note at its top saying so, with
 the date of the change, as section 2(a) of the GPL asks.

@@ -199,6 +199,13 @@ Learned on first real use (2026-12-02):
   session leaves "Restart N sessions for the update", and the bottom line shows
   fwdbuilder's two update commands with Copy buttons. The Restart buttons come
   back once the file shows a newer version.
+- fwdbuilder can miss a restart (Martin, 2026-12-08): a session restarted
+  inside the plugin's minute of back-off after a timed-out post never sent its
+  SessionStart, so fwdbuilder kept "old plugin" and the card kept Restart. When
+  Claude Code's `~/.claude/sessions/<pid>.json` `startedAt` is at or after the
+  installed plugin's `lastUpdated`, and that version is newer than the one
+  fwdbuilder saw, the card says "updated · fwdbuilder will catch up" (grey)
+  instead of Restart, and the session leaves "Restart N sessions".
 - With tasks running in the background, `/exit` asks what to do with them.
   Restart never answers: it says to answer in the tab and waits up to 2
   minutes; "Stay" ends the restart (Martin, 2026-12-02).

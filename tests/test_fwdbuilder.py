@@ -1102,6 +1102,66 @@ def test_update_the_plugin_first_when_this_mac_has_nothing_newer(
     assert card() is False
 
 
+def test_no_restart_when_claude_started_after_this_macs_plugin_update(
+    no_real_plugins: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from agentsidebar import sizes
+
+    root = tmp_path / ".claude"
+    (root / "sessions").mkdir(parents=True)
+    monkeypatch.setattr(sizes, "claude_roots", lambda: [root])
+    updated = "2026-12-08T17:52:01.748Z"  # epoch 1796752321.748
+    no_real_plugins.write_text(
+        json.dumps(
+            {
+                "plugins": {
+                    "fwdbuilder@fwdbuilder": [
+                        {"scope": "user", "version": "0.12.4", "lastUpdated": updated}
+                    ]
+                }
+            }
+        )
+    )
+    server = server_module.AgentMonitorServer(connection=None)  # type: ignore[arg-type]
+    outdated = parse_sessions({"sessions": [session(pluginOutdated=True, pluginVersion="0.12.3")]})
+    server.fwdbuilder.sessions = lambda: outdated  # type: ignore[method-assign]
+
+    def card(started_ms: int | None) -> Any:
+        data: dict[str, Any] = {"pid": 42, "sessionId": "abc-1", "cwd": "/p"}
+        if started_ms is not None:
+            data["startedAt"] = started_ms
+        (root / "sessions" / "42.json").write_text(json.dumps(data))
+        row = {"id": PANE, "agent_type": "claude", "agent_state": "idle", "agent_pid": 42}
+        server._apply_fwdbuilder([row])  # type: ignore[list-item]
+        return row["fwd"]
+
+    after = card(1_796_752_383_051)  # restarted a minute after the update
+    assert after["updatedHere"] is True and after["updatePluginFirst"] is False
+    assert card(1_796_752_000_000)["updatedHere"] is False, "started before: Restart helps"
+    assert card(None)["updatedHere"] is False, "can't tell: keep Restart"
+
+
+def test_already_updated_needs_a_newer_plugin_than_fwdbuilder_saw() -> None:
+    from agentsidebar.fwdbuilder import already_updated, installed_plugin_at
+
+    old = {"pluginOutdated": True, "pluginVersion": "0.12.3"}
+    assert already_updated(old, "0.12.4", 100.0, 160.0)
+    assert not already_updated(old, "0.12.3", 100.0, 160.0), "same version: update first"
+    assert not already_updated({**old, "pluginOutdated": False}, "0.12.4", 100.0, 160.0)
+    assert already_updated({"pluginOutdated": True}, "0.12.4", 100.0, 160.0)
+    assert not already_updated(old, "0.12.4", None, 160.0)
+    entry = {"scope": "user", "version": "0.12.4", "lastUpdated": "1970-01-01T00:01:40Z"}
+    data = {"plugins": {"fwdbuilder@fwdbuilder": [entry, {**entry, "scope": "project"}]}}
+    assert installed_plugin_at(data, "0.12.4") == 100.0
+    assert installed_plugin_at(data, "0.12.3") is None
+    assert (
+        installed_plugin_at(
+            {"plugins": {"fwdbuilder@fwdbuilder": [{**entry, "lastUpdated": "x"}]}}, "0.12.4"
+        )
+        is None
+    )
+
+
 async def test_compact_types_one_command_only_at_an_empty_box_on_your_turn(
     sessions_fake: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

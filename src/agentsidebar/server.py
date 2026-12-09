@@ -3,6 +3,7 @@
 # 2026-12-03: turn on Remote Control from a card; Restart ignores a suggested message.
 # 2026-12-07: says to update the fwdbuilder plugin when a restart wouldn't; session size,
 # model and Compact on Claude Code cards; asleep sessions and closing them.
+# 2026-12-08: no Restart for a session already restarted onto this Mac's plugin.
 """Web server and iTerm2 integration for the agent monitor."""
 
 from __future__ import annotations
@@ -37,6 +38,8 @@ from agentsidebar.detector import detect_agents
 from agentsidebar.fwdbuilder import (
     INSTALLED_PLUGINS,
     FwdbuilderConnection,
+    already_updated,
+    installed_plugin_at,
     installed_plugin_version,
     normalize_remote,
     restart_wont_update,
@@ -172,7 +175,7 @@ class AgentMonitorServer:
         # newer for that session: pane id -> (fwdbuilder's statusAt then, claude.ai link).
         self._remote_on: dict[str, tuple[str, str]] = {}
         # The fwdbuilder plugin installed on this Mac, read again when its file changes.
-        self._installed_plugin: tuple[float, str | None] = (-1.0, None)
+        self._installed_plugin: tuple[float, str | None, float | None] = (-1.0, None, None)
         # Each Claude Code pane's context size and model, from its transcript on this Mac.
         self._transcripts = sizes.TranscriptSizes()
         self._sizes: dict[str, dict[str, Any]] = {}
@@ -806,6 +809,7 @@ class AgentMonitorServer:
         """
         by_pane = {s["pane"]: s for s in self.fwdbuilder.sessions() if s["pane"]}
         installed = self._installed_plugin_version()
+        roots = sizes.claude_roots()
         waiting: set[str] = set()
         for row in rows:
             session = by_pane.get(str(row["id"]).upper())
@@ -831,7 +835,13 @@ class AgentMonitorServer:
                     "claudeSessionId",
                 )
             }
-            row["fwd"]["updatePluginFirst"] = restart_wont_update(session, installed)
+            pid = row.get("agent_pid")
+            started = sizes.started_at(pid, roots) if isinstance(pid, int) else None
+            updated = already_updated(session, installed, self._installed_plugin[2], started)
+            row["fwd"]["updatedHere"] = updated
+            row["fwd"]["updatePluginFirst"] = not updated and restart_wont_update(
+                session, installed
+            )
             # fwdbuilder only rechecks Remote Control on the session's next turn.
             turned_on = self._remote_on.get(row["id"])
             if turned_on and (session["remote"] == "on" or session["statusAt"] != turned_on[0]):
@@ -921,10 +931,11 @@ class AgentMonitorServer:
         try:
             mtime = path.stat().st_mtime
             if mtime != self._installed_plugin[0]:
-                version = installed_plugin_version(json.loads(path.read_text()))
-                self._installed_plugin = (mtime, version)
+                data = json.loads(path.read_text())
+                version = installed_plugin_version(data)
+                self._installed_plugin = (mtime, version, installed_plugin_at(data, version))
         except (OSError, ValueError):
-            self._installed_plugin = (-1.0, None)
+            self._installed_plugin = (-1.0, None, None)
         return self._installed_plugin[1]
 
     def _app_for_row(self, row: SessionRow, apps: dict[str, dict[str, Any]]) -> str | None:

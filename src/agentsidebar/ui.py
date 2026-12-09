@@ -4,6 +4,8 @@
 # RC turns on Remote Control; the bottom line keeps its buttons between redraws;
 # 2026-12-07: says to update the fwdbuilder plugin first when a restart wouldn't; session
 # size, model and Compact on Claude Code cards; asleep sessions and closing them.
+# 2026-12-08: "updated · fwdbuilder will catch up" instead of Restart for a session already
+# restarted onto this Mac's plugin.
 """HTML UI template for the Toolbelt WebView."""
 
 from __future__ import annotations
@@ -431,6 +433,7 @@ AGENT_MONITOR_HTML = """<!DOCTYPE html>
   }
   .fwd-update:hover { background: #e8cc8f; }
   .fwd-update-first { color: #d7ba7d; font-size: 10px; flex: none; cursor: help; }
+  .fwd-updated { color: #8a8a8a; font-size: 10px; flex: none; cursor: help; }
   .fwd-update-box {
     flex-basis: 100%; display: flex; flex-direction: column; gap: 3px; color: #d7ba7d;
   }
@@ -1788,16 +1791,22 @@ AGENT_MONITOR_HTML = """<!DOCTYPE html>
         const link = url ? ` data-open-url="${escAttr(url)}"` : '';
         return `<span class="${cls}"${link} title="${escAttr(title || text)}">${esc(text)}</span>`;
       };
-      const updateFirst = fwd && fwd.pluginOutdated && fwd.updatePluginFirst;
-      const outdated = fwd && fwd.pluginOutdated && !updateFirst && fwd.status === 'idle' &&
-        fwd.claudeSessionId;
+      // Restarted onto this Mac's plugin already: fwdbuilder hears on its next report.
+      const updatedHere = fwd && fwd.pluginOutdated && fwd.updatedHere;
+      const updateFirst = fwd && fwd.pluginOutdated && !updatedHere && fwd.updatePluginFirst;
+      const outdated = fwd && fwd.pluginOutdated && !updatedHere && !updateFirst &&
+        fwd.status === 'idle' && fwd.claudeSessionId;
       const ring = sizeRing(s);
       const compact = compactButton(s, Boolean(outdated));
       const fwdLines = !fwd ? (compact ? `<div class="fwd-row">${compact}</div>` : '') : [
         fwd.workingOn ? `<div class="fwd-working">${esc(fwd.workingOn)}</div>` : '',
         fwd.item || fwd.remote === 'on' || fwd.remote === 'off' || outdated || updateFirst ||
-          compact
+          updatedHere || compact
           ? `<div class="fwd-row">
+               ${updatedHere
+                 ? `<span class="fwd-updated" title="${escAttr(UPDATED_HERE_TITLE)}"
+                      >updated · fwdbuilder will catch up</span>`
+                 : ''}
                ${updateFirst
                  ? `<span class="fwd-update-first" title="${escAttr(UPDATE_FIRST_TITLE)}"
                       >update the plugin first</span>`
@@ -2191,8 +2200,12 @@ AGENT_MONITOR_HTML = """<!DOCTYPE html>
     // Restart (docs/connect-design.md): the only time the sidebar types into a terminal.
     function outdatedSessions() {
       return allSessions.filter(s => s.fwd && s.fwd.pluginOutdated && !s.fwd.updatePluginFirst &&
-        s.fwd.status === 'idle' && s.fwd.claudeSessionId);
+        !s.fwd.updatedHere && s.fwd.status === 'idle' && s.fwd.claudeSessionId);
     }
+    const UPDATED_HERE_TITLE = 'Claude in this tab started after the fwdbuilder plugin was ' +
+      'updated on this Mac, so it already runs the new plugin. fwdbuilder still has its ' +
+      'report from before the restart; it catches up the next time this session sends a ' +
+      'message. No need to restart again.';
 
     // Sessions that already run the plugin this Mac has: a restart wouldn't update them.
     const UPDATE_FIRST_TITLE = 'This session already runs the fwdbuilder plugin installed on ' +
@@ -2203,7 +2216,8 @@ AGENT_MONITOR_HTML = """<!DOCTYPE html>
       'claude plugin update fwdbuilder@fwdbuilder --scope user',
     ];
     function updateFirstSessions() {
-      return allSessions.filter(s => s.fwd && s.fwd.pluginOutdated && s.fwd.updatePluginFirst);
+      return allSessions.filter(s => s.fwd && s.fwd.pluginOutdated && s.fwd.updatePluginFirst &&
+        !s.fwd.updatedHere);
     }
 
     async function copyText(value, button) {
