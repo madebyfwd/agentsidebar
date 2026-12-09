@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<!-- Source for social-preview.png (1280x640): the GitHub social preview (repo Settings → General → Social preview).
+     chrome --headless --hide-scrollbars --allow-file-access-from-files --window-size=1280,640 --screenshot=social-preview.png "file://$PWD/social-preview.html" -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<link href="https://fonts.googleapis.com/css2?family=Caveat+Brush&family=Inter:wght@500&family=Plus+Jakarta+Sans:wght@800&display=block" rel="stylesheet">
+<style>
+  html, body { margin: 0; }
+  .card { position: relative; width: 1280px; height: 640px; overflow: hidden; color: #fafafa; font-family: Inter, sans-serif;
+    background: radial-gradient(ellipse 700px 500px at 85% 20%, rgb(229 184 59 / .10), transparent 70%), #0a0a0a; }
+  .content { position: absolute; left: 84px; top: 80px; bottom: 80px; width: 640px; display: flex; flex-direction: column; }
+  .app { display: flex; align-items: center; gap: 18px; }
+  .app img { width: 76px; height: 76px; border-radius: 17px; box-shadow: 0 0 0 1px rgb(255 255 255 / .12); }
+  .name { font-family: "Plus Jakarta Sans", sans-serif; font-weight: 800; font-size: 36px; letter-spacing: -0.03em; }
+  .sub { font-weight: 500; font-size: 21px; color: #a1a1aa; margin-top: 2px; }
+  h1 { margin: auto 0 0; font-family: "Plus Jakarta Sans", sans-serif; font-weight: 800; font-size: 82px; line-height: 1.04; letter-spacing: -0.045em; }
+  h1 em { font-style: normal; color: #0a0a0a; background: #a3e635; padding: 0 10px; border-radius: 6px; }
+  .hand { margin: 24px 0 0; font-family: "Caveat Brush", cursive; font-size: 34px; color: #a3e635; }
+  .shot { position: absolute; left: 820px; top: 56px; width: 380px; border-radius: 18px; overflow: hidden;
+    box-shadow: 0 0 0 1px rgb(255 255 255 / .1), 0 30px 70px rgb(0 0 0 / .6); }
+  .shot img { display: block; width: 100%; }
+</style>
+</head>
+<body>
+<div class="card">
+  <div class="content">
+    <div class="app">
+      <img src="logo.svg" alt="">
+      <div>
+        <div class="name">Agent Sidebar</div>
+        <div class="sub">for iTerm2 · Free &amp; open source</div>
+      </div>
+    </div>
+    <h1>See which agent<br><em>needs you.</em></h1>
+    <p class="hand">Claude Code, Codex, Cursor, Devin and more →</p>
+  </div>
+  <div class="shot"><img src="agents-panel.png" alt=""></div>
+</div>
+</body>
+</html>

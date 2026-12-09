@@ -4,7 +4,8 @@
      2026-12-03: turning on Remote Control from a card;
      2026-12-07: "update the plugin first"; session size, model and Compact; asleep
      sessions; 2026-12-08: "updated · fwdbuilder will catch up"; a link to subscribe to the
-     madebyfwd newsletter; 2026-12-09: Remote Control from a Slack reply (agentclone). -->
+     madebyfwd newsletter; 2026-12-09: Remote Control from a Slack reply (agentclone); a link to
+     the website at madebyfwd.com/agentsidebar. -->
 
 # agentsidebar
 
@@ -12,6 +13,9 @@ An iTerm2 toolbelt panel that watches your terminal sessions and shows which
 coding agents are running, including Claude Code, Codex, Cursor Agent, Devin,
 Kimi Code, Qoder CN, and Antigravity CLI. See at a glance which turn is still
 working and which just finished, then click through to that pane.
+
+**Website: [madebyfwd.com/agentsidebar](https://madebyfwd.com/agentsidebar/)**, a quick tour with the
+three install steps.
 
 Based on [iterm-agents](https://github.com/faithk7/iterm-agents) by faithk7
 (GPL-2.0); see [Acknowledgements](#acknowledgements) and [NOTICE](NOTICE).
