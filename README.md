@@ -3,7 +3,8 @@
      new screenshots with made-up sessions; "your turn" wording;
      2026-12-03: turning on Remote Control from a card;
      2026-12-07: "update the plugin first"; session size, model and Compact; asleep
-     sessions; 2026-12-08: "updated · fwdbuilder will catch up". -->
+     sessions; 2026-12-08: "updated · fwdbuilder will catch up"; a link to subscribe to the
+     madebyfwd newsletter. -->
 
 # agentsidebar
 
@@ -16,6 +17,11 @@ Based on [iterm-agents](https://github.com/faithk7/iterm-agents) by faithk7
 (GPL-2.0); see [Acknowledgements](#acknowledgements) and [NOTICE](NOTICE).
 
 ![The full iTerm2 window with terminal panes and the Agent Sidebar toolbelt on the right](docs/iterm-window.png)
+
+> **📬 Get new features as they ship.** Agent Sidebar is made by
+> [madebyfwd](https://madebyfwd.com). Our free Weekly Build Notes say what we
+> shipped each week, including new Agent Sidebar releases.
+> [Subscribe at madebyfwd.com](https://madebyfwd.com/#signup), it's free.
 
 ## Supported agents
 
