@@ -5,14 +5,14 @@
      2026-12-07: "update the plugin first"; session size, model and Compact; asleep
      sessions; 2026-12-08: "updated · fwdbuilder will catch up"; a link to subscribe to the
      madebyfwd newsletter; 2026-12-09: Remote Control from a Slack reply (agentclone); a link to
-     the website at madebyfwd.com/agentsidebar. -->
+     the website at madebyfwd.com/agentsidebar; made for Claude Code, the other agents "also detected". -->
 
 # agentsidebar
 
-An iTerm2 toolbelt panel that watches your terminal sessions and shows which
-coding agents are running, including Claude Code, Codex, Cursor Agent, Devin,
-Kimi Code, Qoder CN, and Antigravity CLI. See at a glance which turn is still
-working and which just finished, then click through to that pane.
+An iTerm2 toolbelt panel that watches your terminal sessions and shows your
+Claude Code sessions: which turn is still working and which just finished, then
+click through to that pane. It also detects Codex, Cursor Agent, Devin, Kimi
+Code, Qoder CN, and Antigravity CLI.
 
 **Website: [madebyfwd.com/agentsidebar](https://madebyfwd.com/agentsidebar/)**, a quick tour with the
 three install steps.
@@ -28,6 +28,11 @@ Based on [iterm-agents](https://github.com/faithk7/iterm-agents) by faithk7
 > [Subscribe at madebyfwd.com](https://madebyfwd.com/#signup), it's free.
 
 ## Supported agents
+
+Agent Sidebar is made for **Claude Code**, and its extras (session size and model,
+Compact, asleep sessions, Restart, Remote Control, fwdbuilder) are for Claude Code
+only. The other agents' detection comes from iterm-agents and hasn't been tried
+with Agent Sidebar yet.
 
 | Agent        | Detected process                                     |
 | ------------ | ---------------------------------------------------- |
