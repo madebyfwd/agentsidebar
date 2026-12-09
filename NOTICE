@@ -49,6 +49,9 @@ Changes in agentsidebar (madebyfwd):
   Closing one types `/exit`, then closes the tab, after the person confirms.
 - 2026-12-08: A session that already restarted onto the plugin on this Mac
   says "updated · fwdbuilder will catch up" instead of offering Restart again.
+- 2026-12-09: A local key (src/agentsidebar/agent_api.py) lets agentclone turn
+  on Remote Control in a session when its owner replies "rc N" in Slack. The
+  key allows nothing else.
 
 Each file changed in agentsidebar carries a note at its top saying so, with
 the date of the change, as section 2(a) of the GPL asks.

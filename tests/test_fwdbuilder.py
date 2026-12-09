@@ -1039,7 +1039,8 @@ async def test_remote_control_types_one_command_on_your_turn(
 
     await reload(status="idle", remote="off", remoteUrl=None)
     result = await server._remote_control_one(PANE)
-    assert result == {"session": PANE, "ok": True, "message": "Remote Control is on."}
+    assert result["ok"] is True and result["message"] == "Remote Control is on."
+    assert result["remoteUrl"].startswith("https://claude.ai/code/session_"), "its link"
     assert pane.typed == ["/remote-control", "\r"]
 
     # fwdbuilder still says off until the session's next turn: the sidebar shows it on.

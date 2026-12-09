@@ -145,6 +145,29 @@ claude.ai when Remote Control is on, else its app's page on fwdbuilder.com
 (the fwdbuilder home when the session has no app).
 Ended sessions are not listed. The line is hidden when there are none.
 
+## Remote Control from a Slack reply (D-034 amendment; Martin, 2026-12-09)
+
+Rule 1 ("only on the person's click") gets one exception, for Remote Control
+only. agentclone pings Martin in Slack about waiting sessions; when he replies
+"rc 2" in that thread, his reply stands in for the click on session 2's RC.
+agentclone only reads replies from Martin's own Slack user in its direct
+messages with him (scripts/slack.py and scripts/remotectl.py in agentclone).
+
+- At each start the monitor writes `~/.agentsidebar/agent.json` (folder 0700,
+  file 0600): `{"url": "http://127.0.0.1:<port>", "token": <new random key>}`
+  (src/agentsidebar/agent_api.py).
+- `POST /api/agent/remote-control`, `Authorization: Bearer <key>` (compared in
+  constant time), body `{"claudeSessionId": "<id>"}`. Any request carrying an
+  Origin header is refused (403), so a web page can't use it; a wrong or
+  missing key gets 401. The monitor still listens on 127.0.0.1 only.
+- The id is looked up in fwdbuilder's sessions to find the pane, then
+  `_remote_control_one` runs with every check of the click: Claude Code in the
+  tab, fwdbuilder knows it, Remote Control off, Martin's turn, an empty message
+  box, not busy. Answer: `{"ok", "message", "remoteUrl"}`, 200 even when
+  refused.
+- The key allows nothing else: no other text, no Restart, Compact or Close.
+- Nothing new leaves the Mac: agentclone reads the file and calls 127.0.0.1.
+
 ## Restart (D-034 and its amendment; rules approved by Martin, 2026-12-02)
 
 A Restart button per session and a "Restart all idle sessions" button. This is

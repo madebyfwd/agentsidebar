@@ -4,6 +4,7 @@
 # 2026-12-07: says to update the fwdbuilder plugin when a restart wouldn't; session size,
 # model and Compact on Claude Code cards; asleep sessions and closing them.
 # 2026-12-08: no Restart for a session already restarted onto this Mac's plugin.
+# 2026-12-09: agentclone can turn on Remote Control with a local key (D-034 amendment).
 """Web server and iTerm2 integration for the agent monitor."""
 
 from __future__ import annotations
@@ -33,7 +34,7 @@ import iterm2.session
 import iterm2.tool
 from aiohttp import web
 
-from agentsidebar import asleep, restart, restoration, sizes
+from agentsidebar import agent_api, asleep, restart, restoration, sizes
 from agentsidebar.detector import detect_agents
 from agentsidebar.fwdbuilder import (
     INSTALLED_PLUGINS,
@@ -199,6 +200,8 @@ class AgentMonitorServer:
         self._panel_recovery_candidate: tuple[str, float] | None = None
         self._runner: web.AppRunner | None = None
         self._git_tasks: dict[str, asyncio.Task[GitInfo]] = {}
+        # agentclone's key for Remote Control only (agent_api.py); None until start.
+        self._agent_token: str | None = None
 
     @property
     def url(self) -> str:
@@ -222,6 +225,7 @@ class AgentMonitorServer:
         app.router.add_post("/api/fwdbuilder", self._handle_fwdbuilder_action)
         app.router.add_post("/api/restart", self._handle_restart)
         app.router.add_post("/api/remote-control", self._handle_remote_control)
+        app.router.add_post("/api/agent/remote-control", self._handle_agent_remote_control)
         app.router.add_post("/api/compact", self._handle_compact)
         app.router.add_post("/api/close-sessions", self._handle_close_sessions)
         app.router.add_post("/api/sections", self._handle_sections)
@@ -234,6 +238,10 @@ class AgentMonitorServer:
         site = web.TCPSite(runner, self.host, self.port)
         await site.start()
         self.port = _resolve_bound_port(runner.addresses)
+        try:
+            self._agent_token = agent_api.write_agent_file(self.url)
+        except OSError as error:
+            print(f"agentsidebar: no agent key ({type(error).__name__}); Slack's rc is off")
 
         await register_panel(self.connection, self.url)
 
@@ -1215,6 +1223,51 @@ class AgentMonitorServer:
         self._spawn_detached(self._broadcast_sse("sessions-changed"))
         return web.json_response(result)
 
+    async def _handle_agent_remote_control(self, request: web.Request) -> web.Response:
+        """agentclone turns on Remote Control for Martin's Slack reply (D-034 amendment).
+
+        Only with the key in ~/.agentsidebar/agent.json, never from a web page,
+        and only this one action, under the same checks as the click.
+        """
+        if "Origin" in request.headers:
+            raise web.HTTPForbidden(text="Not from a web page")
+        if not agent_api.authorized(request.headers.get("Authorization"), self._agent_token):
+            raise web.HTTPUnauthorized(text="Wrong or missing key")
+        if request.content_type != "application/json":
+            raise web.HTTPUnsupportedMediaType()
+        try:
+            data = await request.json()
+        except ValueError as error:
+            raise web.HTTPBadRequest(text="Invalid JSON") from error
+        wanted = data.get("claudeSessionId") if isinstance(data, dict) else None
+        if not isinstance(wanted, str) or not restart.CLAUDE_SESSION_ID.fullmatch(wanted):
+            raise web.HTTPBadRequest(text="Expected a claudeSessionId")
+        match = next(
+            (s for s in self.fwdbuilder.sessions() if s["claudeSessionId"] == wanted and s["pane"]),
+            None,
+        )
+        row = next(
+            (r for r in self._scan_cache[1] if match and str(r["id"]).upper() == match["pane"]),
+            None,
+        )
+        if match is None or row is None:
+            return web.json_response(
+                {
+                    "ok": False,
+                    "message": "Agent Sidebar can't find this session in an iTerm2 tab.",
+                    "remoteUrl": None,
+                }
+            )
+        result = await self._remote_control_one(str(row["id"]))
+        self._spawn_detached(self._broadcast_sse("sessions-changed"))
+        return web.json_response(
+            {
+                "ok": result["ok"],
+                "message": result["message"],
+                "remoteUrl": result.get("remoteUrl"),
+            }
+        )
+
     async def _handle_compact(self, request: web.Request) -> web.Response:
         """Compact one Claude Code session the person clicked (D-034's amendment)."""
         # Same rule as Restart: only the panel itself, on a click there, can make us type.
@@ -1406,12 +1459,15 @@ class AgentMonitorServer:
             self._restarting.discard(pane_id)
         if outcome == "on":
             self._remote_on[pane_id] = (match["statusAt"] or "", message)
-            return result(True, "Remote Control is on.")
+            return {**result(True, "Remote Control is on."), "remoteUrl": message or None}
         if outcome == "already_on":
             # Claude's menu for a session already on: Esc closes it and changes nothing.
             with contextlib.suppress(Exception):
                 await session.async_send_text("\x1b")
-            return result(True, "Remote Control was already on. Nothing changed.")
+            return {
+                **result(True, "Remote Control was already on. Nothing changed."),
+                "remoteUrl": match["remoteUrl"],
+            }
         if outcome == "question":
             return result(
                 False, "Claude is asking something about Remote Control. Answer in the tab."

@@ -4,7 +4,7 @@
      2026-12-03: turning on Remote Control from a card;
      2026-12-07: "update the plugin first"; session size, model and Compact; asleep
      sessions; 2026-12-08: "updated · fwdbuilder will catch up"; a link to subscribe to the
-     madebyfwd newsletter. -->
+     madebyfwd newsletter; 2026-12-09: Remote Control from a Slack reply (agentclone). -->
 
 # agentsidebar
 
@@ -382,6 +382,13 @@ Control needs a claude.ai subscription), the panel shows it. If Claude asks
 a question, you answer it in the tab. If Remote Control turns out to be on
 already, Claude shows its menu; the sidebar presses Esc to close it, which
 changes nothing.
+
+**From a Slack reply (with agentclone).** If you use agentclone, replying
+"rc 2" to its Slack ping turns on Remote Control in session 2, with the same
+checks as the click. At each start the sidebar writes a private key to
+`~/.agentsidebar/agent.json` (only your user can read it); agentclone shows
+that key to ask, on this Mac only. The key can turn on Remote Control and
+nothing else, and web pages can't use it.
 
 **Compacting a big session.** Clicking **Compact** on a card (or **Compact
 session** in its right-click menu) types one line into that tab, on your turn
