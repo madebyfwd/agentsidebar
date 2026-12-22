@@ -228,3 +228,23 @@ def test_a_suggested_message_is_not_typed_text() -> None:
     assert restart.claude_composer(screen(restart.typed_text(typed)[2:])) == "text"
     mixed = [(MARK, False), (" ", False), ("p", False), ("ush", True)]
     assert restart.claude_composer(screen(restart.typed_text(mixed)[2:])) == "text"
+
+
+def test_composer_text_reads_the_box_in_a_narrow_tab_with_a_title() -> None:
+    from agentsidebar.restart import PROMPT_MARK, composer_text
+
+    narrow = "\n".join(
+        [
+            "✶ Envisioning…",
+            "─── french and spanish versions of the app ─",
+            f"{PROMPT_MARK}\xa0Yes, ship it",
+            "──────────────────────────────────────────",
+            "  ⏵⏵ auto mode on",
+        ]
+    )
+    assert composer_text(narrow) == "Yes,shipit"
+    wide = narrow.replace("───", "─" * 40, 1)
+    assert composer_text(wide) == "Yes,shipit"
+    # A table line in the output isn't a border.
+    assert composer_text("├──┼──┤\n" + narrow.split("\n", 1)[1]) == "Yes,shipit"
+    assert composer_text("no box here") is None

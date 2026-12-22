@@ -180,11 +180,17 @@ def claude_composer(screen_text: str) -> Composer:
 def composer_text(screen_text: str) -> str | None:
     """What's typed in Claude Code's message box, without spaces (the box wraps anywhere).
 
-    The box sits between the last two long rules and starts with the prompt
+    The box sits between the last two borders and starts with the prompt
     mark. None when there's no such box, as when a menu is open.
     """
     lines = screen_text.rstrip("\n").splitlines()
-    rules = [i for i, line in enumerate(lines) if line.strip().startswith("──────────")]
+    # A border: dashes, perhaps with the session's title in it ("─── my task ─"); in a
+    # narrow tab only three dashes come before the title.
+    rules = [
+        i
+        for i, line in enumerate(lines)
+        if line.strip().startswith("───") and line.strip().endswith("─")
+    ]
     if len(rules) < 2 or rules[-1] <= rules[-2] + 1:
         return None
     inside = "".join(lines[rules[-2] + 1 : rules[-1]])
