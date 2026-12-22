@@ -5,6 +5,8 @@
 # model and Compact on Claude Code cards; asleep sessions and closing them.
 # 2026-12-08: no Restart for a session already restarted onto this Mac's plugin.
 # 2026-12-09: agentclone can turn on Remote Control with a local key (D-034 amendment).
+# 2026-12-21: the question each session ends on, answers typed from the panel, "Ask"
+# what's left, linked sessions, and the Terminal or macOS style; app logos (logosFolder).
 """Web server and iTerm2 integration for the agent monitor."""
 
 from __future__ import annotations
@@ -18,6 +20,7 @@ import subprocess
 import time
 import weakref
 from collections.abc import Callable, Coroutine
+from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
@@ -34,7 +37,7 @@ import iterm2.session
 import iterm2.tool
 from aiohttp import web
 
-from agentsidebar import agent_api, asleep, restart, restoration, sizes
+from agentsidebar import agent_api, asleep, ending, restart, restoration, sizes
 from agentsidebar.detector import detect_agents
 from agentsidebar.fwdbuilder import (
     INSTALLED_PLUGINS,
@@ -55,6 +58,23 @@ from agentsidebar.screen_signals import (
 )
 from agentsidebar.session_state import SessionStateTracker
 from agentsidebar.ui import AGENT_MONITOR_HTML
+
+
+def _read_logos(folder: object) -> tuple[str, frozenset[str]]:
+    """The logos in logosFolder: its path and the names of its .svg files."""
+    if not isinstance(folder, str) or not folder.strip():
+        return ("", frozenset())
+    path = os.path.expanduser(folder.strip())
+    try:
+        names = frozenset(
+            entry.name[:-4]
+            for entry in os.scandir(path)
+            if entry.name.endswith(".svg") and re.fullmatch(r"[a-z0-9-]+\.svg", entry.name)
+        )
+    except OSError:
+        return ("", frozenset())
+    return (path, names)
+
 
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 0
@@ -182,6 +202,14 @@ class AgentMonitorServer:
         self._sizes: dict[str, dict[str, Any]] = {}
         self._size_limits = (sizes.BIG_TOKENS, sizes.COMPACT_TOKENS)
         self._sizes_task: asyncio.Task[None] | None = None
+        # What each Claude Code pane ends on (its question and answers), and its session id.
+        self._endings = ending.Endings()
+        self._ending_by_pane: dict[str, dict[str, Any]] = {}
+        self._claude_by_pane: dict[str, str] = {}
+        # Which session sent work to which (agentclone's links.json, when panel.json names it).
+        self._links: tuple[float, str, list[tuple[str, str]]] = (0.0, "", [])
+        # logosFolder: the folder and the logo names in it (name.svg).
+        self._logos: tuple[str, frozenset[str]] = ("", frozenset())
         # Sessions waiting for you, and what closing them would leave (checked every 30 s).
         self._asleep: dict[str, dict[str, Any]] = {}
         self._asleep_hours = float(asleep.ASLEEP_HOURS)
@@ -227,8 +255,12 @@ class AgentMonitorServer:
         app.router.add_post("/api/remote-control", self._handle_remote_control)
         app.router.add_post("/api/agent/remote-control", self._handle_agent_remote_control)
         app.router.add_post("/api/compact", self._handle_compact)
+        app.router.add_post("/api/answer", self._handle_answer)
+        app.router.add_get("/api/style", self._handle_style)
+        app.router.add_post("/api/style", self._handle_style)
         app.router.add_post("/api/close-sessions", self._handle_close_sessions)
         app.router.add_post("/api/sections", self._handle_sections)
+        app.router.add_get("/api/logo/{name}", self._handle_logo)
         app.router.add_get("/api/restoration", self._handle_restoration_state)
         app.router.add_post("/api/restoration", self._handle_restoration_action)
 
@@ -880,6 +912,21 @@ class AgentMonitorServer:
             )
             changed = found != self._sizes or limits != self._size_limits
             self._sizes, self._size_limits = found, limits
+            endings, claude_ids = await asyncio.to_thread(self._read_endings, pids)
+            links_file = settings.get("linksFile") if isinstance(settings, dict) else None
+            before = self._links[2]
+            links = await asyncio.to_thread(self._read_links, links_file)
+            changed = (
+                changed
+                or endings != self._ending_by_pane
+                or claude_ids != self._claude_by_pane
+                or links != before
+            )
+            logos_folder = settings.get("logosFolder") if isinstance(settings, dict) else None
+            logos = await asyncio.to_thread(_read_logos, logos_folder)
+            changed = changed or logos != self._logos
+            self._logos = logos
+            self._ending_by_pane, self._claude_by_pane = endings, claude_ids
             hours = asleep.asleep_hours(settings)
             if time.monotonic() - self._asleep_checked > 30 or hours != self._asleep_hours:
                 self._asleep_checked = time.monotonic()
@@ -892,6 +939,78 @@ class AgentMonitorServer:
         self._sizes_task = asyncio.create_task(refresh())
         self._detached_tasks.add(self._sizes_task)
         self._sizes_task.add_done_callback(self._detached_done)
+
+    def _read_endings(
+        self, pids: dict[str, int]
+    ) -> tuple[dict[str, dict[str, Any]], dict[str, str]]:
+        """Each pane's ending and Claude session id, from its transcript."""
+        roots = sizes.claude_roots()
+        endings: dict[str, dict[str, Any]] = {}
+        claude_ids: dict[str, str] = {}
+        seen = set()
+        for pane, pid in pids.items():
+            running = sizes.running_session(pid, roots)
+            if running is None:
+                continue
+            claude_ids[pane] = running[0]
+            path = sizes.transcript_path(*running, roots)
+            if path is None:
+                continue
+            seen.add(path)
+            found = self._endings.of(path)
+            if found is not None:
+                endings[pane] = found
+        self._endings.forget_except(seen)
+        return endings, claude_ids
+
+    def _read_links(self, links_file: object) -> list[tuple[str, str]]:
+        """(from, to) Claude session ids: which session's text was pasted into which."""
+        if not isinstance(links_file, str) or not links_file.strip():
+            self._links = (0.0, "", [])
+            return []
+        path = os.path.expanduser(links_file.strip())
+        try:
+            mtime = os.stat(path).st_mtime
+        except OSError:
+            self._links = (0.0, path, [])
+            return []
+        if (mtime, path) == self._links[:2]:
+            return self._links[2]
+        found: list[tuple[str, str]] = []
+        try:
+            with open(path) as file:
+                data = json.load(file)
+        except (OSError, ValueError):
+            data = None
+        for link in data.get("links", []) if isinstance(data, dict) else []:
+            if isinstance(link, dict):
+                source, target = link.get("from"), link.get("to")
+                if isinstance(source, str) and isinstance(target, str) and source != target:
+                    found.append((source, target))
+        self._links = (mtime, path, found)
+        return found
+
+    def _apply_endings(self, rows: list[SessionRow]) -> None:
+        """The question each Claude pane ends on, and the panes it sent work to."""
+        pane_of = {claude: pane for pane, claude in self._claude_by_pane.items()}
+        sent: dict[str, list[str]] = {}
+        asked_by: dict[str, str] = {}
+        for source, target in self._links[2]:
+            a, b = pane_of.get(source), pane_of.get(target)
+            if a and b and b not in asked_by and b not in sent.get(a, []):
+                sent.setdefault(a, []).append(b)
+                asked_by[b] = a
+        for row in rows:
+            if row.get("agent_type") != AgentType.CLAUDE.value:
+                continue
+            pane = str(row["id"])
+            found = self._ending_by_pane.get(pane)
+            if found is not None:
+                row["ending"] = found
+            if pane in sent:
+                row["sent_to"] = sent[pane]
+            if pane in asked_by:
+                row["asked_by"] = asked_by[pane]
 
     def _check_asleep(self, pids: dict[str, int]) -> dict[str, dict[str, Any]]:
         table = asleep.process_table()
@@ -1001,10 +1120,41 @@ class AgentMonitorServer:
                 key = row.get("root_repo", "")
                 name = row.get("repo") or key.split("/")[-1] or key if key else "(no repo)"
                 section = {"key": key, "name": name, "url": None, "multiRepo": False}
+            logo = self._logo_for(section["name"]) if key else None
+            if logo:
+                section["logo"] = logo
             row["section"] = sections.setdefault(key, section)
         order = self._section_order_for(sections)
         for position, key in enumerate(order):
             sections[key]["position"] = position
+
+    def _logo_for(self, name: str) -> str | None:
+        """The logo named like the app: "recipebox.app" and "RecipeBox" both find recipebox.svg."""
+        names = self._logos[1]
+        base = name.lower().split(".")[0]
+        for candidate in (re.sub(r"[^a-z0-9-]", "", base), re.sub(r"[^a-z0-9]", "", base)):
+            if candidate in names:
+                return candidate
+        return None
+
+    async def _handle_logo(self, request: web.Request) -> web.StreamResponse:
+        """One SVG from logosFolder, only by a name the folder listed."""
+        folder, names = self._logos
+        name = request.match_info["name"]
+        if not folder or name not in names:
+            raise web.HTTPNotFound()
+        try:
+            body = await asyncio.to_thread(Path(folder, f"{name}.svg").read_bytes)
+        except OSError as exc:
+            raise web.HTTPNotFound() from exc
+        return web.Response(
+            body=body,
+            content_type="image/svg+xml",
+            headers={
+                "Cache-Control": "max-age=3600",
+                "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'",
+            },
+        )
 
     def _section_order_for(self, sections: dict[str, dict[str, Any]]) -> list[str]:
         default = self._default_section_order(sections)
@@ -1314,6 +1464,115 @@ class AgentMonitorServer:
         finally:
             self._restarting.discard(pane_id)
         return result(True, "Compacting. The size drops when Claude finishes.")
+
+    async def _handle_style(self, request: web.Request) -> web.Response:
+        """The panel's look: "terminal" (the default) or "macos", kept in panel.json."""
+        path = restoration.settings_path()
+        if request.method == "POST":
+            if request.headers.get("Origin") != self.url.rstrip("/"):
+                raise web.HTTPForbidden(text="Requests must come from Agent Sidebar")
+            try:
+                data = await request.json()
+            except ValueError as error:
+                raise web.HTTPBadRequest(text="Invalid JSON") from error
+            style = data.get("style") if isinstance(data, dict) else None
+            if style not in ("terminal", "macos"):
+                raise web.HTTPBadRequest(text="Expected terminal or macos")
+            await asyncio.to_thread(restoration.save_setting, path, "style", style)
+            await self._broadcast_sse("style-changed")
+            return web.json_response({"style": style})
+        try:
+            settings = json.loads(path.read_text())
+        except (OSError, ValueError):
+            settings = None
+        style = settings.get("style") if isinstance(settings, dict) else None
+        return web.json_response({"style": style if style == "macos" else "terminal"})
+
+    async def _handle_answer(self, request: web.Request) -> web.Response:
+        """Type an answer the person clicked, or "Ask" (what's left), into one Claude session."""
+        # Same rule as Restart: only the panel itself, on a click there, can make us type.
+        if request.headers.get("Origin") != self.url.rstrip("/"):
+            raise web.HTTPForbidden(text="Requests must come from Agent Sidebar")
+        if request.content_type != "application/json":
+            raise web.HTTPUnsupportedMediaType()
+        try:
+            data = await request.json()
+        except ValueError as error:
+            raise web.HTTPBadRequest(text="Invalid JSON") from error
+        if not isinstance(data, dict):
+            raise web.HTTPBadRequest(text="Expected an object")
+        pane_id, text, at = data.get("session"), data.get("text"), data.get("at")
+        ask_left = data.get("askLeft") is True
+        if not isinstance(pane_id, str) or not pane_id:
+            raise web.HTTPBadRequest(text="Expected a session id")
+        if ask_left:
+            text = ending.LEFT_QUESTION
+        if not isinstance(text, str) or not (at is None or isinstance(at, str)):
+            raise web.HTTPBadRequest(text="Expected the answer's text")
+        result = await self._answer_one(pane_id, text, None if ask_left else at)
+        self._spawn_detached(self._refresh_sessions(force=True))
+        return web.json_response(result)
+
+    async def _answer_one(self, pane_id: str, text: str, at: str | None) -> dict[str, Any]:
+        """Check at the click, type the text, and press Return only when it's alone in the box.
+
+        With `at`, the session must still wait on that very message. If the box
+        doesn't end up holding exactly the text (a half-typed message was
+        there), the text is taken out again and nothing is sent.
+        """
+
+        def result(ok: bool, message: str) -> dict[str, Any]:
+            return {"session": pane_id, "ok": ok, "message": message}
+
+        problem = ending.answer_problem(text)
+        if problem is not None:
+            return result(False, problem)
+        if pane_id in self._restarting:
+            return result(False, "Busy with this tab already.")
+        row = next((r for r in self._scan_cache[1] if r["id"] == pane_id), None)
+        session = self._sessions_by_id.get(pane_id)
+        if row is None or session is None or row.get("agent_type") != AgentType.CLAUDE.value:
+            return result(False, "This tab no longer runs Claude Code.")
+        match = next((s for s in self.fwdbuilder.sessions() if s["pane"] == pane_id.upper()), None)
+        if match is not None and match["status"] != "idle":
+            return result(False, "This only works on your turn.")
+        roots = sizes.claude_roots()
+        claude_pid = int(row.get("agent_pid") or 0)
+        running = await asyncio.to_thread(sizes.running_session, claude_pid, roots)
+        path = sizes.transcript_path(*running, roots) if running else None
+        now = await asyncio.to_thread(ending.read, path) if path else None
+        if at is not None and (now is None or now.get("at") != at):
+            return result(False, "The session has moved on since. Nothing sent.")
+        if now is not None and now.get("menu"):
+            return result(False, "It waits on a menu or an OK. Answer it in the tab.")
+        state = restart.claude_composer(await self._composer_screen_text(session) or "")
+        if state != "ready":
+            return result(False, restart.REFUSALS[state].replace("Restart", "Sending"))
+
+        squeezed = "".join(text.split())
+        self._restarting.add(pane_id)
+        try:
+            await session.async_send_text(text)
+            box = None
+            for _ in range(8):
+                await asyncio.sleep(0.25)
+                box = restart.composer_text(await self._composer_screen_text(session) or "")
+                if box == squeezed:
+                    break
+            if box != squeezed:
+                if box is not None and box.endswith(squeezed):
+                    # Take out only what was typed here; a draft before it stays.
+                    await session.async_send_text("\x7f" * len(text))
+                    return result(False, "A message was half typed there, so nothing was sent.")
+                return result(False, "Couldn't check what was typed. Look at the tab first.")
+            # Separate Enter, so Claude reads a key press, not pasted text.
+            await session.async_send_text("\r")
+        except Exception as error:
+            print(f"agentsidebar: answer failed ({type(error).__name__})")
+            return result(False, "iTerm2 didn't accept the typing; check the tab.")
+        finally:
+            self._restarting.discard(pane_id)
+        return result(True, "Sent.")
 
     async def _handle_close_sessions(self, request: web.Request) -> web.Response:
         """Close Claude Code sessions the person chose: `/exit`, then close the tab."""
@@ -1784,6 +2043,7 @@ class AgentMonitorServer:
         waiting = self._apply_fwdbuilder(copies)
         self._apply_sizes(copies)
         self._apply_asleep(copies)
+        self._apply_endings(copies)
         sessions = self._session_state.apply(copies, fresh=fresh, observed_at=timestamp)
         for row in sessions:
             # Shown as "needs OK"; the tracker saw it as running, so it never marks done.

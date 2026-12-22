@@ -6,6 +6,8 @@
 # size, model and Compact on Claude Code cards; asleep sessions and closing them.
 # 2026-12-08: "updated · fwdbuilder will catch up" instead of Restart for a session already
 # restarted onto this Mac's plugin.
+# 2026-12-21: sessions that need you first; a macOS style (a menu bar app's look) beside the
+# Terminal one, with answer buttons, what's left in asleep sessions, Ask, and linked sessions.
 """HTML UI template for the Toolbelt WebView."""
 
 from __future__ import annotations
@@ -297,7 +299,25 @@ AGENT_MONITOR_HTML = """<!DOCTYPE html>
   .agent-type.claude { background: #452c22; color: #e08a63; }
   .agent-type.claude.sonnet { background: #3a3326; color: #d9b98a; }
   .ctx { display: inline-flex; align-items: center; gap: 3px; font-size: 10px; color: #9d9d9d; }
-  .big-sessions { font-size: 10px; font-weight: normal; color: #9d9d9d; margin-left: 6px; }
+  .big-sessions { font-size: 10px; font-weight: normal; color: #9d9d9d; }
+  .big-sessions:not(:empty) + .big-sessions:not(:empty)::before { content: " · "; }
+  .header-notes { margin: -4px 0 8px; font-size: 10px; }
+  .app-bar { display: flex; flex-wrap: wrap; gap: 4px; margin: -2px 0 10px; }
+  .app-bar button {
+    position: relative; padding: 3px; border: 0; border-radius: 7px; background: none;
+    cursor: pointer; line-height: 0;
+  }
+  .app-bar button:hover { background: rgba(127, 127, 127, 0.18); }
+  .app-bar button.picked { background: rgba(127, 127, 127, 0.28); }
+  .app-bar.one button:not(.picked):not(:hover) { opacity: 0.4; }
+  .app-bar .m-tile { width: 30px; height: 30px; margin: 0; font-size: 15px; border-radius: 7px; }
+  .app-bar button i {
+    position: absolute; right: 1px; bottom: 1px; width: 9px; height: 9px; border-radius: 50%;
+    background: #a3e635; box-shadow: 0 0 0 1.5px var(--bg, #000);
+  }
+  img.m-tile { background: none; object-fit: contain; }
+  body.macos .header-notes, body.macos .big-sessions { font-size: 12px; color: var(--soft); }
+  body.macos .asleep-close { font-size: 12px; }
   .fwd-compact {
     display: inline-flex; align-items: center; gap: 3px; font: inherit; font-size: 10px;
     color: #f0a58f; background: transparent; border: 1px solid #7a4a3f; border-radius: 3px;
@@ -479,14 +499,131 @@ AGENT_MONITOR_HTML = """<!DOCTYPE html>
     padding: 16px 0;
     text-align: center;
   }
+  /* macOS style: a menu bar app's look, following the Mac's light or dark mode. */
+  .style-switch {
+    display: flex; align-items: center; gap: 8px; margin-top: 10px;
+    font-size: 11px; color: #808080;
+  }
+  .style-switch .seg {
+    display: flex; flex: 1; padding: 2px; border-radius: 7px; background: #2d2d2d;
+  }
+  .style-switch button {
+    flex: 1; min-height: 26px; border: 0; border-radius: 5px; background: transparent;
+    color: #9d9d9d; font: inherit; font-size: 12px; cursor: pointer;
+  }
+  .style-switch button[aria-pressed="true"] { background: #4a4a4a; color: #fff; }
+  body.macos {
+    --bg: #1e1e1e; --ink: #ececec; --soft: rgba(255,255,255,.68); --line: rgba(255,255,255,.1);
+    --line2: rgba(255,255,255,.3); --field: rgba(255,255,255,.08); --hover: rgba(255,255,255,.06);
+    --on: #4a4a4a; --on-ink: #fff; --lime: #a3e635; --lime-edge: #a3e635;
+    --need: #f4a08c; --run: #e5c07b; --ok: #5fd3b8; --left: #e5c07b;
+    background: var(--bg); color: var(--ink); font-size: 13px; padding: 10px;
+  }
+  @media (prefers-color-scheme: light) {
+    body.macos {
+      --bg: #ffffff; --ink: #1d1d1f; --soft: rgba(0,0,0,.68); --line: rgba(0,0,0,.1);
+      --line2: rgba(0,0,0,.3); --field: rgba(0,0,0,.05); --hover: rgba(0,0,0,.05);
+      --on: #ffffff; --on-ink: #1d1d1f; --lime: #c5f07a; --lime-edge: #8cc63f;
+      --need: #b8341a; --run: #8a5d00; --ok: #0a7560; --left: #8a5d00;
+    }
+  }
+  body.macos .title { color: var(--ink); font-size: 15px; }
+  body.macos .refresh-btn { border-color: transparent; color: var(--soft); font-size: 12px; }
+  body.macos .refresh-btn:hover {
+    color: var(--ink); background: var(--hover); border-color: transparent;
+  }
+  body.macos .search-box {
+    background: var(--field); border: 1px solid transparent; border-radius: 8px;
+    color: var(--ink); font-size: 14px; padding: 8px 10px;
+  }
+  body.macos .search-box::placeholder { color: var(--soft); }
+  body.macos .count { border-top-color: var(--line); color: var(--soft); }
+  body.macos .style-switch { color: var(--soft); }
+  body.macos .style-switch .seg { background: var(--field); }
+  body.macos .style-switch button { color: var(--soft); }
+  body.macos .style-switch button[aria-pressed="true"] {
+    background: var(--on); color: var(--on-ink);
+  }
+  .m-section {
+    display: flex; align-items: center; gap: 8px; padding: 12px 6px 4px;
+    border-top: 1px solid var(--line); font-size: 13px; font-weight: 600; color: var(--soft);
+  }
+  .m-section:first-child { border-top: 0; padding-top: 4px; }
+  .m-section span { flex: 1; }
+  body.macos .agent.m-row {
+    display: flex; flex-direction: column; gap: 8px; min-height: 0;
+    margin: 0; padding: 8px 6px; border: 0; border-radius: 8px; background: transparent;
+  }
+  body.macos .agent.m-row:hover { background: var(--hover); }
+  body.macos .agent.m-row.current { background: var(--field); }
+  body.macos .agent.m-row.selected { outline: 1px solid var(--line2); }
+  .m-top { display: flex; gap: 9px; }
+  .m-rail { flex: none; width: 20px; display: flex; flex-direction: column; align-items: center; }
+  .m-rail i { flex: 1; width: 1px; margin-top: 4px; margin-bottom: -3px; background: var(--line2); }
+  .m-tile {
+    flex: none; width: 20px; height: 20px; margin-top: 1px; border-radius: 5px; color: #fff;
+    font-size: 11px; font-weight: 700; display: flex; align-items: center; justify-content: center;
+  }
+  .m-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+  .m-title { display: flex; gap: 6px; align-items: baseline; }
+  .m-title b {
+    flex: 1; min-width: 0; font-size: 14px; font-weight: 500;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .m-title small, .m-where, .m-line.soft { color: var(--soft); }
+  .m-title small { font-size: 12px; }
+  .m-line { font-size: 13px; line-height: 1.35; }
+  .m-line.need { color: var(--need); }
+  .m-line.run { color: var(--run); }
+  .m-where { font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .m-links { display: flex; flex-direction: column; gap: 3px; margin-top: 5px; }
+  .m-link { display: flex; align-items: center; gap: 6px; font-size: 12px; }
+  .m-link .m-elbow {
+    flex: none; width: 9px; height: 9px; margin-top: -6px; border-left: 1px solid var(--line2);
+    border-bottom: 1px solid var(--line2); border-bottom-left-radius: 3px;
+  }
+  .m-link .m-tile { width: 16px; height: 16px; margin: 0; font-size: 9px; border-radius: 4px; }
+  .m-link b {
+    flex: 1 1 auto; min-width: 0; font-weight: 400;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .m-link span { flex: none; color: var(--soft); }
+  .m-link span.need { color: var(--need); }
+  .m-box {
+    padding: 10px; border-radius: 10px; background: var(--field);
+    display: flex; flex-direction: column; gap: 8px; cursor: default;
+  }
+  .m-ask { font-size: 14px; font-weight: 600; line-height: 1.3; }
+  .m-ask.ok { color: var(--ok); }
+  .m-ask.left { color: var(--left); }
+  .m-items {
+    display: flex; flex-direction: column; gap: 2px; margin-top: -4px;
+    font-size: 13px; line-height: 1.35;
+  }
+  .m-items .soft { color: var(--soft); }
+  .m-buttons { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+  .m-buttons button {
+    min-height: 32px; padding: 0 12px; border: 1px solid var(--line2); border-radius: 8px;
+    background: transparent; color: var(--ink); font: inherit; font-size: 13px; font-weight: 600;
+    cursor: pointer;
+  }
+  .m-buttons button.go { background: var(--lime); border-color: var(--lime-edge); color: #1d2a05; }
+  .m-buttons button.m-open {
+    margin-left: auto; width: 34px; padding: 0;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .m-buttons button:focus-visible { outline: 2px solid var(--line2); outline-offset: 1px; }
+  .m-know { font-size: 12px; line-height: 1.35; color: var(--soft); }
+  .m-confirm {
+    display: flex; flex-direction: column; gap: 8px; padding-top: 8px;
+    border-top: 1px solid var(--line); font-size: 13px;
+  }
+  .m-sent { font-size: 13px; color: var(--ok); }
 </style>
 </head>
 <body>
   <div class="header">
-    <span class="title">Agent Sidebar <span id="big-sessions" class="big-sessions"></span><span
-      id="asleep-sessions" class="big-sessions"></span><button type="button" id="asleep-close"
-      class="fwd-link asleep-close" title="Close the asleep sessions with nothing left"
-      hidden></button></span>
+    <span class="title">Agent Sidebar</span>
     <span>
       <button class="refresh-btn" id="collapse-groups" title="Collapse all custom groups"
               aria-label="Collapse all custom groups" onclick="collapseAllGroups()">&#8648;</button>
@@ -504,8 +641,15 @@ AGENT_MONITOR_HTML = """<!DOCTYPE html>
               title="Sort like fwdbuilder: apps in its order, needs OK and latest first"
               aria-label="Sort like fwdbuilder" onclick="sortLikeFwdbuilder()">&#8645;</button>
       <button class="refresh-btn" onclick="loadSessions()">&#8635;</button>
+      <button class="refresh-btn" id="style-toggle" title="Switch to the macOS style"
+              aria-label="Switch to the macOS style">&#9680;</button>
     </span>
   </div>
+  <div class="header-notes" id="header-notes" hidden><span id="big-sessions"
+      class="big-sessions"></span><span id="asleep-sessions" class="big-sessions"></span><button
+      type="button" id="asleep-close" class="fwd-link asleep-close"
+      title="Close the asleep sessions with nothing left" hidden></button></div>
+  <div class="app-bar" id="app-bar" role="group" aria-label="Show one app's sessions" hidden></div>
   <div id="restore-note" role="status" hidden></div>
   <input type="text" class="search-box" id="search"
          placeholder="Search sessions and groups…"
@@ -522,8 +666,332 @@ AGENT_MONITOR_HTML = """<!DOCTYPE html>
   <div id="sessions"><div class="no-results">Loading sessions…</div></div>
   <div class="count" id="count"></div>
   <div id="fwdbuilder" role="status"></div>
+  <div class="style-switch">
+    <div class="seg" role="group" aria-label="Panel style">
+      <button type="button" data-style="terminal" aria-pressed="true">Terminal</button>
+      <button type="button" data-style="macos" aria-pressed="false">macOS</button>
+    </div>
+  </div>
 
   <script>
+    // The panel's look: "terminal" (the cards) or "macos" (menu bar rows), kept in
+    // panel.json so every window shows the same.
+    let panelStyle = 'terminal';
+    async function loadStyle() {
+      try {
+        const {data} = await panelRequest('/api/style', true);
+        setStyle(data.style === 'macos' ? 'macos' : 'terminal');
+      } catch (error) {}
+    }
+    function setStyle(style) {
+      panelStyle = style;
+      document.body?.classList.toggle('macos', style === 'macos');
+      document.querySelectorAll('.style-switch button').forEach(b =>
+        b.setAttribute('aria-pressed', String(b.dataset.style === style)));
+      const toggle = document.getElementById('style-toggle');
+      const other = `Switch to the ${style === 'macos' ? 'Terminal' : 'macOS'} style`;
+      toggle.title = other;
+      toggle.setAttribute('aria-label', other);
+      filterSessions(true);
+    }
+    async function chooseStyle(style) {
+      setStyle(style);
+      try {
+        await panelRequest('/api/style', true, {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({style}),
+        });
+      } catch (error) {}
+    }
+    document.querySelectorAll('.style-switch button').forEach(b =>
+      b.addEventListener('click', () => chooseStyle(b.dataset.style)));
+    document.getElementById('style-toggle').addEventListener('click', () =>
+      chooseStyle(panelStyle === 'macos' ? 'terminal' : 'macos'));
+
+    // Sessions that need you come first. While the pointer is over the panel the order
+    // holds still, so a row never moves out from under a click.
+    let pointerInPanel = false;
+    const heldRanks = new Map();
+    document.documentElement?.addEventListener('mouseenter', () => { pointerInPanel = true; });
+    document.documentElement?.addEventListener('mouseleave', () => {
+      pointerInPanel = false;
+      filterSessions();
+    });
+    function needsYou(s) {
+      if (s.agent_state === 'waiting') return true;
+      if (s.agent_type !== 'claude' || !yourTurn(s) || s.asleep) return false;
+      const e = s.ending;
+      return Boolean(e && e.ask && sentAnswers.get(s.id)?.at !== e.at);
+    }
+    function rank(s) {
+      const now = needsYou(s) ? 0 : s.agent_state === 'running' ? 1 : s.agent_type ? 2 : 3;
+      if (pointerInPanel && heldRanks.has(s.id)) return heldRanks.get(s.id);
+      heldRanks.set(s.id, now);
+      return now;
+    }
+
+    // What was sent from the panel, until the session moves on: id → {at, text}.
+    const sentAnswers = new Map();
+    // "Ask" (what's left): id → {stage: 'confirm' | 'asking', at}.
+    const asking = new Map();
+    function panelUiKey() {
+      return JSON.stringify([panelStyle, [...sentAnswers], [...asking]]);
+    }
+
+    const TILE_COLORS = ['#c2410c', '#15803d', '#2563eb', '#7c3aed', '#be185d', '#0f766e',
+      '#a16207', '#4f46e5'];
+    function tileOf(name) {
+      const clean = (name || '?').replace(/^fwd ?/i, '').trim() || name || '?';
+      let hash = 0;
+      for (const c of name || '?') hash = (hash * 31 + c.charCodeAt(0)) >>> 0;
+      return {letter: clean[0].toUpperCase(), color: TILE_COLORS[hash % TILE_COLORS.length]};
+    }
+    function rowName(s) {
+      const name = (s.name || '').split(' | ')[0].split(' — ')[0];
+      return s.fwd?.name || s.label || (name && name !== s.path ? name : '') || s.repo || 'Session';
+    }
+    function placeName(s) {
+      return s.section?.name || s.repo || (s.root_repo || '').split('/').pop() || '';
+    }
+    function ago(at) {
+      const t = Date.parse(at || '');
+      if (!t) return '';
+      const minutes = Math.max(0, Math.round((Date.now() - t) / 60000));
+      if (minutes < 1) return 'now';
+      if (minutes < 60) return `${minutes}m`;
+      if (minutes < 1440) return `${Math.floor(minutes / 60)}h`;
+      return `${Math.floor(minutes / 1440)}d`;
+    }
+    const TERMINAL_ICON = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" ' +
+      'stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" ' +
+      'aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/>' +
+      '<path d="m7 9 3 3-3 3"/><path d="M12 15h5"/></svg>';
+    function openButton(s) {
+      return `<button type="button" class="m-open" data-open-tab="${escAttr(s.id)}"
+        title="Open its tab" aria-label="Open its tab">${TERMINAL_ICON}</button>`;
+    }
+    function answerButtons(s, answers) {
+      return answers.map(a => `<button type="button" class="go" data-answer="${escAttr(s.id)}"
+        data-text="${escAttr(a)}">${esc(a)}</button>`).join('');
+    }
+    const COMMIT_ASK = 'Please commit and push what you changed in this session.';
+    const KEEPS_FILES = 'Close anyway keeps the files on disk, as they are.';
+
+    function statusWord(s) {
+      if (needsYou(s)) return ['needs you', 'need'];
+      if (s.agent_state === 'running') return ['working', ''];
+      if (s.asleep) return ['asleep', ''];
+      return s.agent_type ? ['finished', ''] : ['no agent', ''];
+    }
+    function linkTree(s, depth, seen) {
+      return (s.sent_to || []).flatMap(id => {
+        const child = allSessions.find(x => x.id === id);
+        if (!child || seen.has(id)) return [];
+        seen.add(id);
+        const tile = tileOf(placeName(child));
+        const [word, cls] = statusWord(child);
+        return [`<div class="m-link" style="padding-left:${2 + depth * 16}px">
+            <span class="m-elbow"></span>
+            <span class="m-tile" style="background:${tile.color}">${esc(tile.letter)}</span>
+            <b>${esc(rowName(child))}</b><span class="${cls}">· ${esc(word)}</span>
+          </div>`, ...linkTree(child, depth + 1, seen)];
+      });
+    }
+
+    function needsBox(s) {
+      const e = s.ending || {};
+      const sent = sentAnswers.get(s.id);
+      if (sent && sent.at === e.at) {
+        return `<div class="m-sent">✓ Sent “${esc(sent.text)}” to its tab</div>`;
+      }
+      const menu = s.agent_state === 'waiting' || e.menu;
+      const ask = e.ask || 'It needs your OK in the tab.';
+      const answers = menu ? [] : (e.answers || []);
+      return `<div class="m-box">
+          <div class="m-ask">${esc(ask)}</div>
+          <div class="m-buttons">${answerButtons(s, answers)}${openButton(s)}</div>
+          ${e.know ? `<div class="m-know">${esc(e.know)}</div>` : ''}
+          ${menu ? '<div class="m-know">Answer this one in the tab.</div>' : ''}
+        </div>`;
+    }
+
+    function asleepBox(s) {
+      const e = s.ending || {};
+      const own = s.asleep.left || [];
+      const folder = s.asleep.folder || [];
+      const question = e.ask && !e.menu ? e.ask : '';
+      const mine = e.onlyYou || [];
+      const said = Array.isArray(e.left) ? e.left : null;
+      const items = [
+        ...own.map(x => esc(x)),
+        ...(question ? [`Not answered: ${esc(question)}`] : []),
+        ...mine.map(x => `For you: ${esc(x)}`),
+        ...(said ? said.map(x => `It says: ${esc(x)}`) : []),
+        ...(said && !said.length ? ['It says: nothing left'] : []),
+        ...folder.map(x =>
+          `<span class="soft">In this folder, not from this session: ${esc(x)}</span>`),
+      ];
+      const leftHere = own.length || question || (said && said.length);
+      const heading = leftHere ? ['Left in this session', 'left']
+        : mine.length ? ['Left for you', 'left'] : ['Safe to close', 'ok'];
+      const state = asking.get(s.id);
+      const size = s.size?.context != null ? kTokens(s.size.context) : '';
+      const commit = own.some(x => /not committed|not pushed/.test(x));
+      const buttons = [
+        question && !e.menu ? answerButtons(s, e.answers || []) : '',
+        commit ? `<button type="button" class="go" data-answer="${escAttr(s.id)}"
+          data-text="${escAttr(COMMIT_ASK)}">Ask it to commit and push</button>` : '',
+        `<button type="button" data-close-one="${escAttr(s.id)}">${
+          heading[1] === 'ok' ? 'Close it' : mine.length && !leftHere ? 'Done, close it'
+            : 'Close anyway'}</button>`,
+        state ? '' : `<button type="button" data-ask="${escAttr(s.id)}"
+          title="Ask the session what's left${size ? ` (${size} tokens)` : ''}"
+          >${size ? `Ask · ${size}` : 'Ask'}</button>`,
+        openButton(s),
+      ].join('');
+      const confirm = state?.stage === 'confirm' ? `<div class="m-confirm">
+          <div>This session holds ${esc(size)} tokens. Asking makes Claude re-read all of it,
+            which counts against your plan's limits.</div>
+          <div class="m-buttons">
+            <button type="button" class="go" data-ask-yes="${escAttr(s.id)}">Ask anyway</button>
+            <button type="button" data-ask-no="${escAttr(s.id)}">Cancel</button>
+          </div></div>` : '';
+      const waiting = state?.stage === 'asking'
+        ? '<div class="m-know">Asked it. Its answer will show here.</div>' : '';
+      return `<div class="m-box">
+          <div class="m-ask ${heading[1]}">${heading[0]}</div>
+          ${items.length ? `<div class="m-items">${
+            items.map(x => `<div>• ${x}</div>`).join('')}</div>` : ''}
+          <div class="m-buttons">${buttons}</div>
+          ${commit ? `<div class="m-know">${KEEPS_FILES}</div>` : ''}
+          ${confirm}${waiting}
+        </div>`;
+    }
+
+    function macRow(s) {
+      const e = s.ending || {};
+      const box = needsYou(s) ? needsBox(s) : s.asleep ? asleepBox(s) : '';
+      const [word] = statusWord(s);
+      const line = needsYou(s) ? ['need', s.agent_state === 'waiting' || e.menu
+          ? 'Needs your OK' : 'Your turn']
+        : s.agent_state === 'running' ? ['run', s.fwd?.workingOn || 'Working']
+        : ['soft', s.fwd?.workingOn || e.said || word];
+      const when = s.asleep ? sleptFor(s.asleep.hours) : ago(e.at);
+      const asker = s.asked_by ? allSessions.find(x => x.id === s.asked_by) : null;
+      const where = [placeName(s), s.branch,
+        s.agent_type && s.agent_type !== 'claude' ? s.agent_type : '',
+        asker ? `asked by ${rowName(asker)}` : ''].filter(Boolean).join(' · ');
+      const links = linkTree(s, 0, new Set([s.id]));
+      const classes = ['agent', 'm-row', s.focused && 'current',
+        selectedSessions.has(s.id) && 'selected'].filter(Boolean).join(' ');
+      return `<div class="${classes}" data-session="${escAttr(s.id)}">
+          <div class="m-top">
+            <div class="m-rail">
+              ${tileHtml(s)}
+              ${box ? '<i></i>' : ''}
+            </div>
+            <div class="m-text">
+              <div class="m-title"><b>${esc(rowName(s))}</b><small>${esc(when)}</small></div>
+              <div class="m-line ${line[0]}">${esc(line[1])}</div>
+              ${where ? `<div class="m-where">${esc(where)}</div>` : ''}
+              ${links.length ? `<div class="m-links">${links.join('')}</div>` : ''}
+            </div>
+          </div>
+          ${box}
+        </div>`;
+    }
+
+    function buildMac(sessions) {
+      const asleepSafe = sessions.filter(safeToClose).length;
+      const sections = [
+        ['Needs you', sessions.filter(s => rank(s) === 0)],
+        ['Working', sessions.filter(s => rank(s) === 1)],
+        ['Asleep or finished', sessions.filter(s => rank(s) === 2)],
+        ['Other tabs', sessions.filter(s => rank(s) === 3)],
+      ];
+      return sections.filter(([, rows]) => rows.length).map(([name, rows]) => {
+        const close = name === 'Asleep or finished' && asleepSafe
+          ? `<button type="button" class="refresh-btn" data-close-safe
+              >Close ${asleepSafe} safe</button>`
+          : '';
+        return `<div class="m-section"><span>${name}</span>${close}</div>` +
+          rows.map(macRow).join('');
+      }).join('');
+    }
+
+    function safeToClose(s) {
+      return Boolean(s.asleep && !s.asleep.left.length && !(s.ending?.ask && !s.ending?.menu) &&
+        !(s.ending?.left || []).length && !(s.ending?.onlyYou || []).length);
+    }
+    async function sendAnswer(sessionId, text, askLeft = false) {
+      const s = allSessions.find(x => x.id === sessionId);
+      const status = document.getElementById('group-status');
+      status.textContent = askLeft ? 'Asking…' : 'Sending…';
+      try {
+        const result = await panelRequest('/api/answer', true, {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify(askLeft ? {session: sessionId, askLeft: true}
+            : {session: sessionId, text, at: s?.ending?.at ?? null}),
+        }, 15000);
+        if (result.data.ok) {
+          status.textContent = '';
+          if (askLeft) asking.set(sessionId, {stage: 'asking', at: s?.ending?.at});
+          else sentAnswers.set(sessionId, {at: s?.ending?.at, text});
+        } else {
+          status.textContent = `Not sent: ${result.data.message}`;
+          asking.delete(sessionId);
+        }
+      } catch (error) {
+        status.textContent = 'Could not confirm it was sent. Check the tab.';
+        asking.delete(sessionId);
+      }
+      filterSessions(true);
+      await loadSessions();
+    }
+    function askLeft(sessionId) {
+      const s = allSessions.find(x => x.id === sessionId);
+      if (s?.size && s.size.level && s.size.level !== 'ok') {
+        asking.set(sessionId, {stage: 'confirm', at: s.ending?.at});
+        filterSessions(true);
+      } else {
+        sendAnswer(sessionId, '', true);
+      }
+    }
+    // A new message from the session ends "Asked it…" and a sent answer.
+    function forgetStale(sessions) {
+      for (const [id, value] of [...asking]) {
+        const s = sessions.find(x => x.id === id);
+        if (!s || (value.stage === 'asking' && s.ending?.at !== value.at)) asking.delete(id);
+      }
+      for (const [id, value] of [...sentAnswers]) {
+        const s = sessions.find(x => x.id === id);
+        if (!s || s.ending?.at !== value.at) sentAnswers.delete(id);
+      }
+    }
+    function handleMacClick(e) {
+      const target = e.target.closest(
+        '[data-answer], [data-ask], [data-ask-yes], [data-ask-no], [data-close-one], ' +
+        '[data-open-tab], [data-close-safe], .m-box');
+      if (!target) return false;
+      e.stopPropagation();
+      const d = target.dataset;
+      if (d.answer) sendAnswer(d.answer, d.text);
+      else if (d.ask) askLeft(d.ask);
+      else if (d.askYes) sendAnswer(d.askYes, '', true);
+      else if (d.askNo) { asking.delete(d.askNo); filterSessions(true); }
+      else if (d.openTab) focusSession(d.openTab);
+      else if (d.closeOne) {
+        const s = allSessions.find(x => x.id === d.closeOne);
+        if (s) closeSessionsMenu([s], e.clientX, e.clientY, false);
+      } else if ('closeSafe' in d) {
+        const safe = allSessions.filter(safeToClose);
+        if (safe.length) closeSessionsMenu(safe, e.clientX, e.clientY, true);
+      }
+      return true;
+    }
+
     let allSessions = [];
     // Running→done transitions flash the card once. The delay keeps a re-render
     // inside the flash window from restarting it.
@@ -744,7 +1212,8 @@ AGENT_MONITOR_HTML = """<!DOCTYPE html>
         !isSelectClick(e) && !e.target.closest('.label-editor') &&
         // Buttons and links on a card do their own thing, not focus the pane.
         !e.target.closest(
-          '.card-menu, [data-open-url], [data-restart], [data-rc-on], [data-compact]') &&
+          '.card-menu, [data-open-url], [data-restart], [data-rc-on], [data-compact], ' +
+          '.m-box, [data-close-safe]') &&
         (!e.pointerType || e.pointerType === 'mouse')
         ? {session: card.dataset.session, x: e.clientX, y: e.clientY, activated: false}
         : null;
@@ -788,6 +1257,7 @@ AGENT_MONITOR_HTML = """<!DOCTYPE html>
     const repoToggle = document.getElementById('toggle-repositories');
 
     sessionsPanel.addEventListener('click', (e) => {
+      if (handleMacClick(e)) return;
       // fwdbuilder links on a card open in the browser instead of focusing the pane.
       const link = e.target.closest('[data-open-url]');
       if (link) {
@@ -1410,6 +1880,7 @@ AGENT_MONITOR_HTML = """<!DOCTYPE html>
           lastStates.set(s.id, s.agent_state);
         }
         allSessions = sessions;
+        forgetStale(sessions);
         showBigSessions(sessions);
         showAsleep(sessions);
         if (fwdState && fwdState.state === 'connected') renderFwdbuilder(fwdState);
@@ -1442,15 +1913,95 @@ AGENT_MONITOR_HTML = """<!DOCTYPE html>
       }
     }
 
+    // The apps worked on today, as tiles over the list; one picked shows only its sessions.
+    let onlyApp = '';
+    function tileHtml(s) {
+      const logo = s.section?.logo;
+      if (logo) return `<img class="m-tile" alt="" src="/api/logo/${escAttr(logo)}">`;
+      const tile = tileOf(placeName(s));
+      return `<span class="m-tile" style="background:${tile.color}">${esc(tile.letter)}</span>`;
+    }
+    function today(at) {
+      const t = new Date(at || '');
+      return !isNaN(t) && t.toDateString() === new Date().toDateString();
+    }
+    function appsToday() {
+      const apps = new Map();
+      for (const s of allSessions) {
+        const key = sectionKey(s);
+        if (!key) continue;
+        const active = needsYou(s) || s.agent_state === 'running' || today(s.ending?.at);
+        if (!active && key !== onlyApp) continue;
+        const app = apps.get(key) || {key, s, needs: false, at: 0};
+        app.needs = app.needs || needsYou(s);
+        app.at = Math.max(app.at, Date.parse(s.ending?.at || '') || 0);
+        apps.set(key, app);
+      }
+      const place = app => app.s.section?.position ?? Infinity;
+      return [...apps.values()].sort((a, b) =>
+        Number(b.needs) - Number(a.needs) || place(a) - place(b) || b.at - a.at);
+    }
+    let lastAppBar = '';
+    function renderAppBar() {
+      const bar = document.getElementById('app-bar');
+      if (!bar) return;
+      const apps = appsToday();
+      const html = apps.length < 2 && !onlyApp ? '' : apps.map(({key, s, needs}) => {
+        const name = placeName(s);
+        const tip = (onlyApp === key ? `${name}: show every app` : `Show only ${name}`) +
+          (s.section?.url ? ". Right-click: what's next in fwdbuilder" : '');
+        return `<button type="button" data-only-app="${escAttr(key)}"
+          class="${onlyApp === key ? 'picked' : ''}" title="${escAttr(tip)}"
+          aria-label="${escAttr(name)}" aria-pressed="${onlyApp === key}"
+          >${tileHtml(s)}${needs ? '<i></i>' : ''}</button>`;
+      }).join('');
+      if (html === lastAppBar) return;
+      lastAppBar = html;
+      bar.innerHTML = html;
+      bar.hidden = !html;
+      bar.classList?.toggle('one', Boolean(onlyApp));
+    }
+    // Right-click: what's next for the app and its roadmap, in fwdbuilder.
+    document.getElementById('app-bar')?.addEventListener('contextmenu', (e) => {
+      const button = e.target.closest && e.target.closest('[data-only-app]');
+      if (!button) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const key = button.dataset.onlyApp;
+      const s = allSessions.find(x => sectionKey(x) === key);
+      const url = s?.section?.url;
+      const pick = () => {
+        onlyApp = onlyApp === key ? '' : key;
+        lastAppBar = '';
+        filterSessions(true);
+      };
+      const items = [[onlyApp === key ? 'Show every app' : `Show only ${placeName(s)}`, pick]];
+      if (url) {
+        items.push(["What's next in fwdbuilder", () => openFwdbuilderUrl(`${url}/roadmap#next`)]);
+        items.push(['Roadmap', () => openFwdbuilderUrl(`${url}/roadmap`)]);
+      }
+      openMenu(items, e.clientX, e.clientY,
+        url ? '' : 'Not an app in fwdbuilder, so no roadmap to open.');
+    });
+    document.getElementById('app-bar')?.addEventListener('click', (e) => {
+      const button = e.target.closest && e.target.closest('[data-only-app]');
+      if (!button) return;
+      onlyApp = onlyApp === button.dataset.onlyApp ? '' : button.dataset.onlyApp;
+      lastAppBar = '';
+      filterSessions(true);
+    });
+
     function filteredSessions() {
       const q = document.getElementById('search').value.toLowerCase();
+      if (onlyApp && !allSessions.some(s => sectionKey(s) === onlyApp)) onlyApp = '';
+      const shown = onlyApp ? allSessions.filter(s => sectionKey(s) === onlyApp) : allSessions;
       return q
-        ? allSessions.filter(s =>
+        ? shown.filter(s =>
             [s.name, s.repo, s.branch, s.path, s.agent_type, s.root_repo, s.group?.name,
               s.section?.name, s.fwd?.name, s.fwd?.workingOn].some(
               v => v && v.toLowerCase().includes(q)
             ))
-        : allSessions;
+        : shown;
     }
 
     function searchSessions() {
@@ -1478,7 +2029,7 @@ AGENT_MONITOR_HTML = """<!DOCTYPE html>
 
     function renderKey(sessions) {
       return JSON.stringify([sessions, [...collapsedRepos].sort(), [...collapsedGroups].sort(),
-        [...selectedSessions].sort()]);
+        [...selectedSessions].sort(), panelUiKey()]);
     }
 
     // A pane's section: its fwdbuilder app when connected, else its repo.
@@ -1487,6 +2038,7 @@ AGENT_MONITOR_HTML = """<!DOCTYPE html>
     }
 
     function buildHtml(sessions) {
+      if (panelStyle === 'macos') return buildMac(sessions);
       const groups = new Map();
       for (const s of sessions) {
         const key = sectionKey(s);
@@ -1498,7 +2050,10 @@ AGENT_MONITOR_HTML = """<!DOCTYPE html>
       // only changes on request, so cards never shift out from under the cursor.
       // Without one, repos by name and panes outside a repo last.
       const position = key => groups.get(key)[0].section?.position;
+      // Sections with a session that needs you come first.
+      const first = key => Math.min(...groups.get(key).map(rank));
       const sortedKeys = [...groups.keys()].sort((a, b) =>
+        Math.min(first(a), 1) - Math.min(first(b), 1) ||
         (position(a) ?? Infinity) - (position(b) ?? Infinity) ||
         (a === '') - (b === '') || a.localeCompare(b));
 
@@ -1522,6 +2077,7 @@ AGENT_MONITOR_HTML = """<!DOCTYPE html>
     }
 
     function renderSessions(sessions, force) {
+      renderAppBar();
       const focusedId = allSessions.find(s => s.focused)?.id || '';
       if (focusedId !== lastFocusedSessionId) {
         lastFocusedSessionId = focusedId;
@@ -1580,8 +2136,11 @@ AGENT_MONITOR_HTML = """<!DOCTYPE html>
 
     function renderGroup(repoName, repoPath, items, section = null) {
       const isCollapsed = collapsedRepos.has(repoPath);
-      const sessionsHtml = isCollapsed ? '' : sidebarItems(items).map(([, rows]) =>
-        rows[0].group ? renderCustomGroup(rows) : renderCard(rows[0])).join('');
+      const needsFirst = (a, b) => Math.min(Math.min(...a[1].map(rank)), 1) -
+        Math.min(Math.min(...b[1].map(rank)), 1);
+      const sessionsHtml = isCollapsed ? '' : sidebarItems(items).sort(needsFirst)
+        .map(([, rows]) => rows[0].group ? renderCustomGroup(rows) : renderCard(rows[0]))
+        .join('');
       const escapedPath = esc(repoPath).replace(/"/g, '&quot;');
       const isApp = repoPath.startsWith('app:');
       const titleAttr = repoPath && !isApp ? ` title="${escapedPath}"` : '';
@@ -1758,6 +2317,8 @@ AGENT_MONITOR_HTML = """<!DOCTYPE html>
       const link = document.getElementById('asleep-close');
       link.hidden = !clean.length;
       link.textContent = clean.length ? `Close ${clean.length}…` : '';
+      document.getElementById('header-notes').hidden = !sleeping.length &&
+        !document.getElementById('big-sessions').textContent;
     }
     document.getElementById('asleep-close').addEventListener('click', (e) => {
       e.stopPropagation();
@@ -2401,6 +2962,9 @@ AGENT_MONITOR_HTML = """<!DOCTYPE html>
       es.addEventListener('sessions-changed', () => {
         if (eventsSource === es) loadSessions();
       });
+      es.addEventListener('style-changed', () => {
+        if (eventsSource === es) loadStyle();
+      });
       es.addEventListener('fwdbuilder-changed', (e) => {
         if (eventsSource === es) renderFwdbuilder(JSON.parse(e.data));
       });
@@ -2436,6 +3000,7 @@ AGENT_MONITOR_HTML = """<!DOCTYPE html>
       };
     }
     connectEvents();
+    loadStyle();
 
     // Focus search on initial load
     document.getElementById('search').focus();

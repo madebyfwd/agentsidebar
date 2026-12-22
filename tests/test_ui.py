@@ -1,5 +1,6 @@
 # Changed for agentsidebar (madebyfwd), 2026-12-02: renamed from iterm-agents to agentsidebar;
-# added Connect to fwdbuilder, its session details, and Restart; fixed lint.
+# added Connect to fwdbuilder, its session details, and Restart; fixed lint;
+# 2026-12-21: the macOS style.
 """Exercise the embedded panel script without adding a browser dependency."""
 
 import json
@@ -955,3 +956,91 @@ console.log('DONE fwdbuilder card');
     assert result.returncode == 0 and result.stdout.strip() == "DONE fwdbuilder card", (
         result.stdout + result.stderr
     )
+
+
+def test_macos_style_puts_what_needs_you_first_with_answers_and_whats_left() -> None:
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("Node.js is needed to exercise the panel JavaScript")
+    script = AGENT_MONITOR_HTML.split("<script>", 1)[1].split("</script>", 1)[0]
+    result = subprocess.run(
+        [
+            node,
+            "-e",
+            r"""
+const assert = require('node:assert/strict');
+const vm = require('node:vm');
+const script = JSON.parse(require('node:fs').readFileSync(0, 'utf8'));
+const escape = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+function element() {
+  return {
+    children: [], dataset: {}, style: {setProperty() {}}, value: '', className: '',
+    set textContent(s) { this.innerHTML = escape(s); },
+    appendChild(c) { this.children.push(c); return c; }, replaceChildren() {},
+    addEventListener() {}, setAttribute() {}, focus() {}, select() {},
+  };
+}
+const elements = new Map();
+const document = {
+  styleSheets: [], hasFocus: () => false, addEventListener() {},
+  querySelectorAll: () => [], querySelector: () => null, createElement: element,
+  getElementById(id) {
+    if (!elements.has(id)) elements.set(id, element());
+    return elements.get(id);
+  },
+};
+const context = vm.createContext({
+  document, Date, AbortController, clearTimeout() {}, setInterval() {}, setTimeout() {},
+  window: {name: '', location: {protocol: 'http:', host: 'panel'}, addEventListener() {}},
+  WebSocket: class { close() {} }, fetch: () => new Promise(() => {}),
+});
+vm.runInContext(script, context);
+const sessions = [
+  {id: 'done', agent_type: 'claude', agent_state: 'idle', name: 'Old work', path: '/p',
+   repo: 'Recipe Box', root_repo: '/r', branch: 'photos',
+   asleep: {hours: 50, left: ['3 files not committed'], folder: []},
+   size: {context: 220000, level: 'big', replies: 9},
+   ending: {ask: null, said: 'Upload works.', at: 't0', answers: [], onlyYou: [], menu: false}},
+  {id: 'run', agent_type: 'claude', agent_state: 'running', name: 'Offline maps', path: '/p',
+   repo: 'Trail Map', root_repo: '/t', branch: 'offline', asked_by: 'ask'},
+  {id: 'ask', agent_type: 'claude', agent_state: 'idle', name: 'Release', path: '/p',
+   repo: 'weather-cli', root_repo: '/w', branch: 'main', sent_to: ['run'],
+   ending: {ask: 'Push the <v0.4> tag?', at: 't1', answers: ['Yes, push it', 'Not yet'],
+            know: 'It goes live.', onlyYou: [], menu: false}},
+];
+vm.runInContext(`allSessions = ${JSON.stringify(sessions)}; panelStyle = 'macos'`, context);
+const html = vm.runInContext(`buildHtml(allSessions)`, context);
+const at = s => html.indexOf(s);
+assert.ok(at('Needs you') < at('Working') && at('Working') < at('Asleep or finished'));
+assert.ok(at('data-session="ask"') < at('data-session="run"'), 'the question comes first');
+assert.match(html, /Push the &lt;v0.4&gt; tag\?/);
+assert.match(html, /class="go" data-answer="ask"[^>]*data-text="Yes, push it">Yes, push it</);
+assert.match(html, /data-open-tab="ask"/);
+assert.match(html, /m-link[\s\S]*Offline maps[\s\S]*· working/, 'the work it sent shows');
+assert.match(html, /asked by Release/);
+assert.match(html, /Left in this session[\s\S]*3 files not committed/);
+assert.match(html, /Ask it to commit and push/);
+assert.match(html, /data-ask="done"[^>]*>Ask · 220k</);
+assert.match(html, />Close anyway</);
+// A big session asks before Ask types anything.
+vm.runInContext(`askLeft('done')`, context);
+assert.match(vm.runInContext(`buildHtml(allSessions)`, context), /re-read all of it/);
+// The Terminal style keeps its cards, with the one that needs you first.
+vm.runInContext(`panelStyle = 'terminal'`, context);
+const cards = vm.runInContext(`buildHtml(allSessions)`, context);
+assert.ok(cards.indexOf('weather-cli') < cards.indexOf('Trail Map'));
+// Apps worked on today: tiles, the one that needs you first; one picked shows only its sessions.
+vm.runInContext(`renderAppBar()`, context);
+const bar = document.getElementById('app-bar').innerHTML;
+assert.ok(bar.indexOf('data-only-app="/w"') < bar.indexOf('data-only-app="/t"'));
+assert.ok(!bar.includes('data-only-app="/r"'), 'not worked on today');
+vm.runInContext(`onlyApp = '/t'`, context);
+assert.equal(vm.runInContext(`filteredSessions().map(s => s.id).join()`, context), 'run');
+""",
+        ],
+        input=json.dumps(script),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr

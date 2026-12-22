@@ -1,4 +1,5 @@
 # Added for agentsidebar (madebyfwd), 2026-12-02: the "tabs won't come back" check.
+# Changed 2026-12-21: saving one setting keeps the others.
 """Whether iTerm2 will reopen its tabs after it quits. Read-only.
 
 iTerm2's default "Window restoration policy" follows macOS's "Close windows
@@ -78,6 +79,18 @@ def save_json(path: Path, data: object) -> None:
         os.chmod(path, 0o600)
 
 
+def save_setting(path: Path, key: str, value: object) -> None:
+    """Change one setting in panel.json and keep the others."""
+    try:
+        data = json.loads(path.read_text())
+    except (OSError, ValueError):
+        data = {}
+    if not isinstance(data, dict):
+        data = {}
+    data[key] = value
+    save_json(path, data)
+
+
 def save_hidden(path: Path) -> None:
     """Remember "Don't show again"."""
-    save_json(path, {"restoreNoteHidden": True})
+    save_setting(path, "restoreNoteHidden", True)

@@ -5,7 +5,8 @@
      2026-12-07: "update the plugin first"; session size, model and Compact; asleep
      sessions; 2026-12-08: "updated · fwdbuilder will catch up"; a link to subscribe to the
      madebyfwd newsletter; 2026-12-09: Remote Control from a Slack reply (agentclone); a link to
-     the website at madebyfwd.com/agentsidebar; made for Claude Code, the other agents "also detected". -->
+     the website at madebyfwd.com/agentsidebar; made for Claude Code, the other agents "also detected";
+     2026-12-21: the macOS style, needs-you-first order, answers, what's left and Ask, linked sessions. -->
 
 # agentsidebar
 
@@ -295,6 +296,42 @@ uses uv.
   right-click menu. The conversation stays on your Mac; `claude --resume`
   brings it back. Change the limit with `"asleepHours": 24` in
   `~/.config/agentsidebar/panel.json`.
+- **Two styles.** The switch at the bottom of the panel picks **Terminal** (the
+  cards above, always dark) or **macOS**, which looks like a Mac app and follows
+  the Mac's light or dark mode. Every window shows the one you pick; it's kept
+  as `"style"` in `~/.config/agentsidebar/panel.json`.
+- **What needs you comes first.** In the Terminal style, repos with a session
+  that needs you come first, and so do those sessions inside each repo. The
+  macOS style lists sessions under **Needs you**, **Working** and **Asleep or
+  finished**. While the pointer is over the panel the order holds still, so a
+  session never moves out from under a click.
+- **Answer from the panel (macOS style).** A Claude Code session that ends on a
+  question shows it in a box, with the answers Claude suggests as buttons.
+  They come from a last line Claude can add when it needs you, such as
+  `» Quick yes: Yes, push it · Know: Pushing to main puts it live.` (or
+  `Pick one:` and `Needs reading:`, with `|` between answers). A rule in your
+  own `~/.claude/CLAUDE.md` asks Claude to write it. Without the line, a plain
+  "Should I…?" gets a **Yes** button. The terminal icon opens the tab. A
+  permission prompt or a menu is answered in the tab.
+- **What's left in an asleep session (macOS style).** Its box says **Safe to
+  close**, **Left in this session** or **Left for you**, with the list: files
+  not committed, commits not pushed, a question it asked that you didn't
+  answer, and its `Only you:` steps. **Ask · 220k** asks the session itself
+  what's left and shows its answer in the box. Every message makes Claude
+  re-read the whole conversation, so for a big session the panel says how big
+  first and asks before sending.
+- **Linked sessions (optional).** When one session's text was pasted into
+  another, the first shows where its work went, indented under it, and the
+  second says "asked by". The links come from a file that names them, such as
+  agentclone's `links.json`: set `"linksFile": "~/path/to/links.json"` in
+  `~/.config/agentsidebar/panel.json`.
+- **Today's apps.** Under the header, a tile for each app or repo with a
+  session that worked or ended today; a dot marks one that needs you. Click a
+  tile to see only its sessions, and click it again to see them all. For an app
+  in fwdbuilder, right-click its tile to open what's next or its roadmap there.
+  Tiles show
+  a letter, or a logo when `"logosFolder": "~/path/to/logos"` in `panel.json`
+  names a folder of SVG files named like the apps (`my-app.svg`).
 - **Close group…** closes the group's terminal sessions after you confirm.
   Choose **Ungroup sessions** to dissolve the group and keep the sessions open.
 - `Cmd`-, `Ctrl`-, or `Shift`-click cards to select several, and `Esc`
@@ -340,7 +377,16 @@ transcripts never leave your Mac.
 
 ### What Agent Sidebar types into your terminal
 
-Only when you connect fwdbuilder, and only when you click **Restart session**
+When you click an answer, **Ask it to commit and push** or **Ask** in the
+macOS style, it types that one line into the session's tab and presses Return.
+**Ask** types: "Before I close this session: is anything left? …", asking
+Claude to end with `» Nothing left` or `» Left: …`. Before typing it checks
+that Claude Code waits at an empty message box and, for an answer, that the
+session still ends on the same message. It reads the box back before pressing
+Return; if a message was half typed there, it takes its own text out and
+sends nothing.
+
+The rest happens only when you connect fwdbuilder, and only when you click **Restart session**
 (in a card's right-click menu), the "update" mark on a card, or **Restart N
 sessions for the update**. It then types exactly two lines into that tab:
 

@@ -1,6 +1,7 @@
 # Added for agentsidebar (madebyfwd), 2026-12-02: Restart (D-034 and its amendment).
 # Changed 2026-12-03: turning on Remote Control from the card;
-# a suggested message doesn't count as typed text; 2026-12-07: /compact.
+# a suggested message doesn't count as typed text; 2026-12-07: /compact;
+# 2026-12-21: reading back what's typed in the message box, for answers.
 """Checks for the times Agent Sidebar types into a terminal.
 
 Restart types exactly two lines, only on the person's click: `/exit` into
@@ -174,6 +175,22 @@ def claude_composer(screen_text: str) -> Composer:
             return "busy"
         return "ready" if not stripped[1:].strip() else "text"
     return "none"
+
+
+def composer_text(screen_text: str) -> str | None:
+    """What's typed in Claude Code's message box, without spaces (the box wraps anywhere).
+
+    The box sits between the last two long rules and starts with the prompt
+    mark. None when there's no such box, as when a menu is open.
+    """
+    lines = screen_text.rstrip("\n").splitlines()
+    rules = [i for i, line in enumerate(lines) if line.strip().startswith("──────────")]
+    if len(rules) < 2 or rules[-1] <= rules[-2] + 1:
+        return None
+    inside = "".join(lines[rules[-2] + 1 : rules[-1]])
+    if not inside.lstrip().startswith(PROMPT_MARK) or inside.count(PROMPT_MARK) != 1:
+        return None
+    return "".join(inside.replace(PROMPT_MARK, "").split())
 
 
 REFUSALS = {

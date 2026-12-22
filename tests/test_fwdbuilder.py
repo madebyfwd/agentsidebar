@@ -1333,3 +1333,96 @@ def test_another_sessions_commits_show_greyed_and_dont_block_closing(
         "left": [],
         "folder": ["17 commits not pushed in this folder"],
     }
+
+
+async def test_answer_types_only_when_the_session_still_asks_and_the_box_is_empty(
+    sessions_fake: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from agentsidebar import restart, sizes
+
+    border = "─" * 40
+    transcript = tmp_path / "s.jsonl"
+    content = [{"type": "text", "text": "Push it?\n\n» Quick yes: Yes, push it"}]
+    entry = {"type": "assistant", "timestamp": "t1", "message": {"content": content}}
+    transcript.write_text(json.dumps(entry) + "\n")
+    monkeypatch.setattr(sizes, "running_session", lambda pid, roots: ("sid", "/w"))
+    monkeypatch.setattr(sizes, "transcript_path", lambda sid, cwd, roots: transcript)
+    sessions_fake.sessions = [session(status="idle")]
+    connection, _, _ = connected(sessions_fake, tmp_path)
+    await connection.refresh()
+    server = server_module.AgentMonitorServer(connection=None, fwdbuilder=connection)  # type: ignore[arg-type]
+
+    class Pane:
+        def __init__(self) -> None:
+            self.typed: list[str] = []
+            self.draft = ""
+
+        async def async_send_text(self, text: str) -> None:
+            self.typed.append(text)
+
+        def box(self) -> str:
+            text = self.draft + "".join(t for t in self.typed if t not in ("\r",))
+            text = text.replace("\x7f" * len("Yes, push it"), "")
+            return f"{restart.PROMPT_MARK} {text}"
+
+    pane = Pane()
+    server._sessions_by_id = {PANE: pane}  # type: ignore[dict-item]
+    server._scan_cache = (1.0, [{"id": PANE, "agent_type": "claude", "agent_pid": 7}])  # type: ignore[list-item]
+
+    async def screen_text(_session: Any) -> str:
+        return "\n".join(["Earlier", border, pane.box(), border])
+
+    monkeypatch.setattr(server, "_composer_screen_text", screen_text)
+
+    moved = await server._answer_one(PANE, "Yes, push it", "t0")
+    assert "moved on" in moved["message"]
+    assert "command" in (await server._answer_one(PANE, "/exit", "t1"))["message"]
+    assert pane.typed == []
+
+    pane.draft = "half"
+    assert "isn't empty" in (await server._answer_one(PANE, "Yes, push it", "t1"))["message"]
+    assert pane.typed == [], "nothing is typed over a draft"
+
+    pane.draft = ""
+    assert (await server._answer_one(PANE, "Yes, push it", "t1"))["ok"] is True
+    assert pane.typed == ["Yes, push it", "\r"]
+    await connection.close()
+
+
+async def test_answer_route_only_from_the_panel() -> None:
+    from aiohttp.test_utils import make_mocked_request
+
+    server = server_module.AgentMonitorServer(connection=None)  # type: ignore[arg-type]
+    request = make_mocked_request("POST", "/api/answer", headers={"Origin": "https://evil.example"})
+    with pytest.raises(web.HTTPForbidden):
+        await server._handle_answer(request)
+
+
+async def test_app_logos_come_from_logos_folder_by_name_only(tmp_path: Path) -> None:
+    from aiohttp.test_utils import make_mocked_request
+
+    (tmp_path / "recipebox.svg").write_text("<svg/>")
+    (tmp_path / "trailmap.svg").write_text("<svg/>")
+    (tmp_path / "Bad Name.svg").write_text("<svg/>")
+    (tmp_path / "notes.txt").write_text("x")
+    folder, names = server_module._read_logos(str(tmp_path))
+    assert names == {"recipebox", "trailmap"}
+    assert server_module._read_logos("") == ("", frozenset())
+    assert server_module._read_logos(str(tmp_path / "missing")) == ("", frozenset())
+
+    server = server_module.AgentMonitorServer(connection=None)  # type: ignore[arg-type]
+    server._logos = (folder, names)
+    assert server._logo_for("recipebox.app") == "recipebox"
+    assert server._logo_for("RecipeBox") == "recipebox"
+    assert server._logo_for("trail map") == "trailmap"
+    assert server._logo_for("weather-cli") is None
+
+    found = await server._handle_logo(
+        make_mocked_request("GET", "/api/logo/recipebox", match_info={"name": "recipebox"})
+    )
+    assert found.content_type == "image/svg+xml"
+    for name in ("notes", "../recipebox", "Bad Name"):
+        with pytest.raises(web.HTTPNotFound):
+            await server._handle_logo(
+                make_mocked_request("GET", "/api/logo/x", match_info={"name": name})
+            )
