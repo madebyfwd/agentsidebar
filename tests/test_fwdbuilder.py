@@ -1356,11 +1356,24 @@ async def test_answer_types_only_when_the_session_still_asks_and_the_box_is_empt
         def __init__(self) -> None:
             self.typed: list[str] = []
             self.draft = ""
+            self.sent = False
+            self.drop_returns = 0  # Returns Claude Code ignores
+            self.slow_reads = 0  # reads before the typing shows (Claude busy)
 
         async def async_send_text(self, text: str) -> None:
             self.typed.append(text)
+            if text == "\r":
+                if self.drop_returns:
+                    self.drop_returns -= 1
+                else:
+                    self.sent = True
 
         def box(self) -> str:
+            if self.slow_reads and self.typed:
+                self.slow_reads -= 1
+                return f"{restart.PROMPT_MARK} "
+            if self.sent:
+                return f"{restart.PROMPT_MARK} "
             text = self.draft + "".join(t for t in self.typed if t not in ("\r",))
             text = text.replace("\x7f" * len("Yes, push it"), "")
             return f"{restart.PROMPT_MARK} {text}"
@@ -1384,6 +1397,19 @@ async def test_answer_types_only_when_the_session_still_asks_and_the_box_is_empt
     assert pane.typed == [], "nothing is typed over a draft"
 
     pane.draft = ""
+    assert (await server._answer_one(PANE, "Yes, push it", "t1"))["ok"] is True
+    assert pane.typed == ["Yes, push it", "\r"]
+
+    # A dropped Return is pressed once more; two dropped, it says so.
+    for dropped, ok, returns in ((1, True, 2), (2, False, 2)):
+        pane.typed, pane.sent, pane.drop_returns = [], False, dropped
+        answer = await server._answer_one(PANE, "Yes, push it", "t1")
+        assert answer["ok"] is ok
+        assert pane.typed.count("\r") == returns
+    assert "Press Return in the tab" in answer["message"]
+
+    # Typing that shows only seconds later (compacting while idle) is still sent.
+    pane.typed, pane.sent, pane.drop_returns, pane.slow_reads = [], False, 0, 20
     assert (await server._answer_one(PANE, "Yes, push it", "t1"))["ok"] is True
     assert pane.typed == ["Yes, push it", "\r"]
     await connection.close()

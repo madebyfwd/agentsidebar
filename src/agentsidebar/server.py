@@ -76,6 +76,11 @@ def _read_logos(folder: object) -> tuple[str, frozenset[str]]:
     return (path, names)
 
 
+def _answer_log(pane_id: str, what: str) -> None:
+    """One line per answer typed from the panel, without its text."""
+    print(f"agentsidebar: answer {pane_id[:12]}: {what}", flush=True)
+
+
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 0
 
@@ -1553,25 +1558,50 @@ class AgentMonitorServer:
         self._restarting.add(pane_id)
         try:
             await session.async_send_text(text)
+            # Claude Code can be busy for seconds (compacting while idle, say) before
+            # the typing shows: while the box is still empty, keep waiting.
             box = None
-            for _ in range(8):
+            for tick in range(48):
                 await asyncio.sleep(0.25)
                 box = restart.composer_text(await self._composer_screen_text(session) or "")
-                if box == squeezed:
+                if box == squeezed or (tick >= 7 and box != ""):
                     break
             if box != squeezed:
                 if box is not None and box.endswith(squeezed):
                     # Take out only what was typed here; a draft before it stays.
                     await session.async_send_text("\x7f" * len(text))
+                    _answer_log(pane_id, "a draft was there; typed text taken out")
                     return result(False, "A message was half typed there, so nothing was sent.")
+                seen = "no message box" if box is None else f"box holds {len(box)} characters"
+                _answer_log(pane_id, f"read-back failed ({seen}, typed {len(squeezed)})")
+                if box == "":
+                    return result(
+                        False, "Claude hasn't shown the typing yet. Check the tab before sending."
+                    )
                 return result(False, "Couldn't check what was typed. Look at the tab first.")
-            # Separate Enter, so Claude reads a key press, not pasted text.
-            await session.async_send_text("\r")
+            # Separate Enter, so Claude reads a key press, not pasted text. Claude Code
+            # sometimes drops a Return that comes right after typing: while the box
+            # still holds exactly this text, press it once more.
+            for attempt in range(2):
+                await session.async_send_text("\r")
+                for _ in range(6):
+                    await asyncio.sleep(0.25)
+                    box = restart.composer_text(await self._composer_screen_text(session) or "")
+                    if box != squeezed:
+                        break
+                if box != squeezed:
+                    break
+                _answer_log(pane_id, f"Return {attempt + 1} left the text in the box")
+            if box == squeezed:
+                return result(
+                    False, "Typed, but Claude didn't take Return. Press Return in the tab."
+                )
         except Exception as error:
             print(f"agentsidebar: answer failed ({type(error).__name__})")
             return result(False, "iTerm2 didn't accept the typing; check the tab.")
         finally:
             self._restarting.discard(pane_id)
+        _answer_log(pane_id, "sent")
         return result(True, "Sent.")
 
     async def _handle_close_sessions(self, request: web.Request) -> web.Response:

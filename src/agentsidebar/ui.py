@@ -934,7 +934,7 @@ AGENT_MONITOR_HTML = """<!DOCTYPE html>
           headers: {'Content-Type': 'application/json'},
           body: JSON.stringify(askLeft ? {session: sessionId, askLeft: true}
             : {session: sessionId, text, at: s?.ending?.at ?? null}),
-        }, 15000);
+        }, 25000);
         if (result.data.ok) {
           status.textContent = '';
           if (askLeft) asking.set(sessionId, {stage: 'asking', at: s?.ending?.at});
